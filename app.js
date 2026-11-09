@@ -1,5 +1,6 @@
 import { EXAMPLE_EXAM, gradeAnswer, parseImport, templateCsv, validateExam } from './data.js';
 import { openMathTool, resetMathTools } from './calculator.js';
+import { icon, numericDirections } from './exam-ui.js';
 
 const app = document.querySelector('#app');
 const announcements = document.querySelector('#announcements');
@@ -19,6 +20,10 @@ let storageWarning = '';
 let timerHidden = false;
 let eliminating = false;
 let readingGuide = false;
+let testPopover = '';
+let splitPosition = 50;
+let notesOpen = false;
+let lineReader = { x: 0, y: 64 };
 let lastWarning = '';
 const letters = ['A', 'B', 'C', 'D'];
 const sectionName = { rw: 'Reading and Writing', math: 'Math' };
@@ -45,27 +50,38 @@ const shell = content => `<header class="shell-header"><div class="shell-inner">
   </div></header><main class="page" id="main-content">${storageWarning ? `<p class="notice">${escape(storageWarning)}</p>` : ''}${content}</main>
   <footer class="site-footer"><span>Module · Independent SAT practice</span><span>Exams and results saved in this browser</span></footer>`;
 
-function home() {
-  const cards = [...exams, EXAMPLE_EXAM].map(exam => {
-    const demo = exam === EXAMPLE_EXAM;
-    return `<article class="exam-row"><div class="exam-icon" aria-hidden="true">${demo ? '◈' : '▤'}</div>
-      <div class="exam-info"><h3>${escape(exam.title)} ${demo ? '<span class="badge">Sample</span>' : ''}</h3>
-      <p>${count(exam)} questions <span aria-hidden="true">·</span> ${exam.modules.length} modules <span aria-hidden="true">·</span> ${duration(exam)} min testing</p></div>
-      <div class="exam-actions">${button(demo ? 'Customize' : 'Edit', 'edit', 'ghost small', `data-id="${escape(exam.id)}"`)}
-      ${button('Start exam <span aria-hidden="true">→</span>', 'start', 'secondary small', `data-id="${escape(exam.id)}"`)}</div></article>`;
-  }).join('');
-  return shell(`<section class="hero"><div class="hero-copy">
-    <p class="eyebrow">DIGITAL SAT PRACTICE</p><h1>Your questions.<br>Your practice test.</h1>
-    <p class="lede">Build a timed SAT-style exam, sit it in a focused testing workspace, then review every answer.</p>
-    <div class="actions">${button('Import questions <span aria-hidden="true">↑</span>', 'import', 'primary')}
-    ${button('Try the sample <span aria-hidden="true">→</span>', 'start', 'ghost', `data-id="${escape(EXAMPLE_EXAM.id)}"`)}</div></div>
-    <div class="hero-art" aria-hidden="true"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="art-card"><div class="art-top"><span>SECTION 1 / MODULE 1</span><span>32:00</span></div><div class="art-lines"><i></i><i></i><i></i></div><div class="art-grid"><b>01</b><b>02</b><b>03</b><b>04</b><b>05</b></div></div></div></section>
-    ${attempt ? `<section class="notice resume"><div><strong>Practice in progress</strong><p>${escape(attempt.exam.title)} · Module ${attempt.module + 1} of ${attempt.exam.modules.length}</p></div>${button('Resume exam →', 'resume', 'primary small')}</section>` : ''}
-    <section class="library"><div class="section-head"><div><p class="eyebrow">WORKSPACE</p><h2>Exam library</h2></div>${button('+ New exam', 'new', 'secondary small')}</div>
-    <div class="exam-list">${cards}</div></section>
-    <section class="import-strip"><div><h2>Have a question bank?</h2><p>Start with a CSV template or import an exam exported from Module.</p></div>${button('Download CSV template ↓', 'template', 'secondary small')}</section>
-    ${history.length ? `<section class="library"><div class="section-head"><div><p class="eyebrow">HISTORY</p><h2>Recent results</h2></div></div><div class="exam-list">${history.map((item, index) => `<article class="exam-row"><div class="exam-icon" aria-hidden="true">✓</div><div class="exam-info"><h3>${escape(item.exam.title)}</h3><p>${escape(new Date(item.finished).toLocaleDateString())}</p></div>${button('View results →', 'result', 'secondary small', `data-index="${index}"`)}</article>`).join('')}</div></section>` : ''}`);
+function libraryFrame(content, welcome = '') {
+  return `<div class="library-shell"><header class="library-header"><button type="button" class="brand" data-action="home" aria-label="Module home">${brand}</button>
+    <nav class="library-header-actions" aria-label="Exam library">${button('Import questions', 'import', 'ghost small')}</nav></header>
+    ${welcome ? `<div class="library-welcome"><h1>${welcome}</h1></div>` : ''}
+    <main class="library-main" id="main-content">${storageWarning ? `<p class="notice">${escape(storageWarning)}</p>` : ''}${content}</main>
+    <footer class="library-footer">Module · Independent SAT practice</footer></div>`;
 }
+function home() {
+  const examCards = exams.map(exam => `<article class="library-card">
+    ${icon('exam')}<h3>${escape(exam.title)}</h3>
+    <p>${count(exam)} questions · ${exam.modules.length} modules · ${duration(exam)} min</p>
+    <div class="actions">${button('Start exam', 'start', 'primary small', `data-id="${escape(exam.id)}"`)}
+    ${button('Edit', 'edit', 'ghost small', `data-id="${escape(exam.id)}"`)}</div></article>`).join('');
+  const results = history.map((item, index) => `<article class="library-card">${icon('exam')}<h3>${escape(item.exam.title)}</h3>
+    <p>${escape(new Date(item.finished).toLocaleDateString())}</p>
+    <div class="actions">${button('View results', 'result', 'secondary small', `data-index="${index}"`)}</div></article>`).join('');
+  return libraryFrame(`<section class="library-section"><div class="library-heading"><h2>Your Tests</h2>${button('New exam', 'new', 'secondary small')}</div>
+    <div class="library-cards">
+    ${attempt ? `<article class="library-card library-resume">${icon('stopwatch')}<h3>${escape(attempt.exam.title)}</h3>
+      <p>In progress · Module ${attempt.module + 1} of ${attempt.exam.modules.length}</p><div class="actions">${button('Resume exam', 'resume', 'primary small')}</div></article>` : ''}
+    ${examCards || (!attempt ? '<article class="library-card library-empty"><h3>You have no custom tests</h3><p>Import your questions or build an exam from scratch.</p></article>' : '')}</div>
+    </section>
+    <section class="library-section"><div class="library-heading"><h2>Practice and Prepare</h2></div><div class="library-cards">
+      <article class="library-card">${icon('exam')}<h3>Test Preview</h3><p>${count(EXAMPLE_EXAM)} sample questions · ${duration(EXAMPLE_EXAM)} min</p>
+      <div class="actions">${button('Start exam', 'start', 'primary small', `data-id="${escape(EXAMPLE_EXAM.id)}"`)}${button('Customize', 'edit', 'ghost small', `data-id="${escape(EXAMPLE_EXAM.id)}"`)}</div></article>
+      <article class="library-card">${icon('upload')}<h3>Import Questions</h3><p>Upload or paste a CSV or JSON question bank.</p>
+      <div class="actions">${button('Import', 'import', 'secondary small', 'aria-label="Import questions"')}${button('CSV template', 'template', 'ghost small')}</div></article>
+    </div></section>
+    ${history.length ? `<section class="library-section"><div class="library-heading"><h2>Past Practice</h2></div><div class="library-cards">${results}</div></section>` : ''}`,
+    'Welcome! Take a practice test and get ready for test day.');
+}
+
 
 const emptyQuestion = () => ({ id: makeId(), passage: '', prompt: '', choices: ['', '', '', ''], answer: '', explanation: '', skill: '', image: '' });
 function openBuilder(exam, duplicate = false) {
@@ -190,7 +206,10 @@ function beginAttempt(exam) {
   show('ready');
 }
 function resetModuleTools() {
-  timerHidden = eliminating = readingGuide = false;
+  timerHidden = eliminating = readingGuide = notesOpen = false;
+  testPopover = '';
+  splitPosition = 50;
+  lineReader = { x: 0, y: 64 };
   lastWarning = '';
   resetMathTools();
 }
@@ -250,47 +269,112 @@ function clock() {
   if (!clockNode) return;
   const seconds = Math.max(0, Math.ceil((attempt.deadline - Date.now()) / 1000));
   const threshold = currentModule().minutes > 5 ? 300 : 60;
-  if (view === 'test' && seconds <= threshold && lastWarning !== 'warned') {
+  if (activeTimedView() && seconds <= threshold && lastWarning !== 'warned') {
     lastWarning = 'warned';
     timerHidden = false;
     const toggle = app.querySelector('[data-action="timer"]');
     if (toggle) toggle.textContent = 'Hide';
     announce(seconds > 60 ? 'Five minutes or less remaining.' : 'One minute or less remaining.');
   }
-  clockNode.classList.toggle('urgent', seconds <= 60 && view !== 'break');
-  clockNode.textContent = timerHidden && view !== 'break' ? '–:––' : clockText();
+  clockNode.classList.toggle('urgent', seconds <= threshold && view !== 'break');
+  if (timerHidden && view !== 'break') {
+    if (!clockNode.firstElementChild) clockNode.innerHTML = icon('stopwatch');
+  } else {
+    clockNode.textContent = clockText();
+  }
 }
 function ready() {
   const m = currentModule();
-  return shell(`<section class="panel flow-card"><p class="eyebrow">${escape(attempt.exam.title)}</p><h1>${sectionName[m.section]}</h1>
-    <p class="lede">Module ${attempt.module + 1} of ${attempt.exam.modules.length} · ${m.questions.length} questions · ${m.minutes} minutes</p>
+  return libraryFrame(`<section class="transition-screen"><h1>${sectionName[m.section]}</h1>
+    <div class="transition-card"><p><strong>${escape(attempt.exam.title)}</strong></p>
+    <p>Module ${attempt.module + 1} of ${attempt.exam.modules.length} · ${m.questions.length} questions · ${m.minutes} minutes</p>
     <p>You can move between questions within this module, mark them for review, and change your answers before submitting. The timer keeps running if you leave this screen during the module.</p>
-    <div class="actions">${button('Begin module →', 'launch', 'primary')}${button('Exit to library', 'home', 'ghost')}</div></section>`);
+    <div class="actions">${button('Begin module', 'launch', 'primary')}${button('Exit to library', 'home', 'ghost')}</div></div></section>`);
 }
 function breakPage() {
-  return shell(`<section class="panel flow-card"><p class="eyebrow">SECTION BREAK</p><h1>Take a break.</h1>
-    <p class="score-figure" id="clock" role="timer">${clockText()}</p>
-    <p>Reading and Writing is complete. Math will begin when you’re ready.</p>
-    <div class="actions">${button('Continue to Math →', 'end-break', 'primary')}${button('Back to library', 'home', 'ghost')}</div></section>`);
+  return libraryFrame(`<section class="transition-screen"><h1>Take a Break</h1>
+    <div class="transition-card break-card"><p>Reading and Writing is complete. In practice, you can resume early.</p>
+    <p class="break-clock" id="clock" role="timer">${clockText()}</p>
+    <div class="actions">${button('Resume Testing', 'end-break', 'primary')}${button('Back to library', 'home', 'ghost')}</div></div></section>`);
 }
 function imageMarkup(question) {
   return question.image ? `<img class="question-image" src="${escape(question.image)}" alt="${escape(question.imageAlt || 'Figure for this question')}" referrerpolicy="no-referrer">` : '';
 }
-function tiles() {
-  return `<div class="legend"><span>● Answered</span><span>◇ Unanswered</span><span>⚑ Marked for review</span></div>
+function tiles(showCurrent = false) {
+  return `<div class="legend">${showCurrent ? '<span>' + icon('pin') + ' Current</span>' : ''}<span><i class="legend-unanswered"></i> Unanswered</span><span>${icon('bookmark')} For Review</span></div>
     <div class="question-grid">${currentModule().questions.map((_, i) => {
-      const state = (hasResponse(i) ? 'answered' : '') + (flags()[i] ? ' flagged' : '') + (i === currentKey() ? ' current' : '');
-      return button(i + 1 + (flags()[i] ? '<sup aria-hidden="true">⚑</sup>' : ''), 'jump', 'question-tile ' + state,
+      const current = showCurrent && i === currentKey();
+      const state = (hasResponse(i) ? 'answered' : '') + (flags()[i] ? ' flagged' : '') + (current ? ' current' : '');
+      return button(String(i + 1) + (flags()[i] ? icon('bookmark') : '') + (current ? icon('pin') : ''), 'jump', 'question-tile ' + state,
         `data-index="${i}" aria-label="Question ${i + 1}, ${hasResponse(i) ? 'answered' : 'unanswered'}${flags()[i] ? ', marked for review' : ''}"`);
     }).join('')}</div>`;
 }
-function reviewModule() {
+
+function questionAnnotation(create = false) {
+  if (!create) return attempt.annotations?.[attempt.module]?.[currentKey()];
+  const module = (attempt.annotations ??= {})[attempt.module] ??= {};
+  return module[currentKey()] ??= { note: '', highlights: [] };
+}
+function annotatedText(value, part) {
+  const highlights = (questionAnnotation()?.highlights ?? []).filter(item => item.part === part);
+  let cursor = 0;
+  let html = '';
+  for (const { start, end } of highlights) {
+    html += escape(value.slice(cursor, start)) + '<mark>' + escape(value.slice(start, end)) + '</mark>';
+    cursor = end;
+  }
+  return html + escape(value.slice(cursor));
+}
+function notesPane() {
+  const annotation = questionAnnotation();
+  return `<aside class="notes-popover" aria-label="Highlights and Notes"><div class="popover-head"><strong>Highlights &amp; Notes</strong>
+    ${button(icon('close'), 'notes', 'popover-close', 'aria-label="Close highlights and notes"')}</div>
+    <p>Select text in the passage or question to highlight it.</p>
+    <div class="notes-actions">${button('Highlight', 'highlight', 'secondary small')}
+    ${annotation?.highlights.length ? button('Clear highlights', 'clear-highlights', 'ghost small') : ''}</div>
+    <p class="notes-status" aria-live="polite"></p>
+    <label class="field">Note for this question<textarea id="question-note" rows="4" maxlength="1500">${escape(annotation?.note)}</textarea></label></aside>`;
+}
+
+const testSection = () => currentModule().section === 'rw' ? 'I' : 'II';
+const sectionModuleNumber = () => attempt.exam.modules.slice(0, attempt.module + 1).filter(item => item.section === currentModule().section).length;
+const questionsTitle = () => `Section ${testSection()}, Module ${sectionModuleNumber()}: ${sectionName[currentModule().section]} Questions`;
+const toolsButton = (label, action, art, extra = '') => button(icon(art) + `<span>${label}</span>`, action, 'tool-button', extra);
+function testHeader(inReview) {
   const m = currentModule();
-  const answered = m.questions.filter((_, i) => hasResponse(i)).length;
-  return shell(`<section class="panel flow-card"><div class="section-head"><div><p class="eyebrow">MODULE ${attempt.module + 1} · ${sectionName[m.section]}</p><h1>Review your answers</h1></div>
-    <p id="clock" class="review-clock" role="timer">${clockText()}</p></div>
-    <p>${answered} of ${m.questions.length} answered. Choose a question to return to it.</p>
-    ${tiles()}<div class="actions">${button('Submit module →', 'submit-module', 'primary')}${button('Back to question', 'back-test', 'ghost')}</div></section>`);
+  const sectionModule = sectionModuleNumber();
+  return `<header class="test-header">
+    <div class="test-label"><strong title="Section ${testSection()}, Module ${sectionModule}: ${sectionName[m.section]}">Section ${testSection()}, Module ${sectionModule}: ${sectionName[m.section]}</strong>
+    ${button('Directions ' + icon('chevron'), 'directions', 'directions-toggle', `aria-expanded="${testPopover === 'directions'}"`)}</div>
+    <div class="timer-box"><span id="clock" role="timer">${timerHidden ? icon('stopwatch') : clockText()}</span>${button(timerHidden ? 'Show' : 'Hide', 'timer', 'timer-toggle')}</div>
+    <div class="test-tools">${m.section === 'math' ? toolsButton('Calculator', 'calculator', 'calculator') + toolsButton('Reference', 'reference', 'reference') :
+      inReview ? '' : toolsButton('Highlights &amp; Notes', 'notes', 'notes', `aria-expanded="${notesOpen}"`)}
+    ${toolsButton('More', 'tools', 'more', `aria-expanded="${testPopover === 'tools'}"`)}</div>
+    ${testPopover === 'directions' ? `<section class="directions-popover" aria-label="Directions"><div class="popover-head"><strong>${sectionName[m.section]} Directions</strong>${button(icon('close'), 'directions', 'popover-close', 'aria-label="Close directions"')}</div>
+      <p>${m.section === 'math' ? 'Solve each problem and choose the best answer or enter your response. You may use the calculator throughout this section.' : 'Read each passage and question carefully. Choose the best answer from the four choices.'}</p>
+      <p>Review any questions in this module before moving on.</p></section>` : ''}
+    ${testPopover === 'tools' ? `<section class="more-popover" aria-label="More testing tools">
+      ${!inReview ? button(readingGuide ? 'Turn Off Line Reader' : 'Line Reader', 'guide', 'ghost') : ''}
+      ${!inReview && m.section === 'math' ? button('Highlights &amp; Notes', 'notes', 'ghost') : ''}
+      ${button('Exit to exam library', 'home', 'ghost')}</section>` : ''}</header>
+    <div class="practice-banner">THIS IS A PRACTICE TEST</div>`;
+}
+function testFooter(inReview) {
+  const length = currentModule().questions.length;
+  return `<footer class="test-footer"><div class="test-wordmark">Module</div>
+    <div class="navigator">${inReview ? '' : button(`<span>Question ${currentKey() + 1} of ${length}</span>${icon(testPopover === 'navigator' ? 'chevron' : 'up')}`, 'navigator', 'navigator-toggle', `aria-expanded="${testPopover === 'navigator'}"`)}</div>
+    <div class="test-controls">${inReview ? button('Back', 'back-test', 'primary') : currentKey() > 0 ? button('Back', 'previous', 'primary') : ''}
+    ${button('Next', inReview ? 'submit-module' : 'next', 'primary')}</div></footer>
+    ${testPopover === 'navigator' && !inReview ? `<section class="question-popover" aria-label="Question navigator">
+      <div class="question-popover-head"><strong>${questionsTitle()}</strong>${button(icon('close'), 'navigator', 'popover-close', 'aria-label="Close question navigator"')}</div>
+      ${tiles(true)}${button('Go to Review Page', 'module-review', 'navigator-review')}</section>` : ''}`;
+}
+function reviewModule() {
+  return `<div class="exam-shell exam-review">${testHeader(true)}<main class="check-work" id="main-content">
+    <h1>Check Your Work</h1><p>Review your answers, revisit marked questions, and answer anything you skipped. There’s no penalty for guessing.</p>
+    <p>When the timer reaches zero, you’ll move on automatically.</p>
+    <section class="check-work-panel" aria-label="Module questions"><h2>${questionsTitle()}</h2>${tiles()}</section>
+    </main>${testFooter(true)}</div>`;
 }
 function testPage() {
   const m = currentModule();
@@ -299,44 +383,49 @@ function testPage() {
   const selected = responses()[key];
   const flagged = Boolean(flags()[key]);
   const isMC = q.choices.length > 0;
-  const visual = q.passage || q.image;
-  const sectionModule = attempt.exam.modules.slice(0, attempt.module + 1).filter(item => item.section === m.section).length;
-  return `<div class="exam-shell">
-    <header class="test-header"><div class="test-label"><strong>${sectionName[m.section]}</strong><span>Module ${sectionModule}</span></div>
-    <div class="timer-box"><span id="clock" role="timer">${timerHidden ? '–:––' : clockText()}</span>${button(timerHidden ? 'Show' : 'Hide', 'timer', 'ghost small', 'aria-label="Toggle timer visibility"')}</div>
-    <div class="test-tools">${m.section === 'math' ? button('Calculator', 'calculator', 'ghost small') + button('Reference', 'reference', 'ghost small') : ''}
-    ${button('More ···', 'tools', 'ghost small', 'aria-haspopup="dialog"')}</div></header>
-    <main id="main-content" class="test-main ${visual ? '' : 'no-passage'}">
-    ${visual ? `<section class="test-passage" aria-label="Question context"><p class="eyebrow">${m.section === 'rw' ? 'READING PASSAGE' : 'QUESTION CONTEXT'}</p><div class="passage-text">${escape(q.passage)}</div>${imageMarkup(q)}</section>` : ''}
+  const isNumericMath = m.section === 'math' && !isMC;
+  const visual = m.section === 'rw' || isNumericMath || q.passage || q.image;
+  const displayedSplit = Math.min(75, splitPosition + (notesOpen ? 17 : 0));
+  return `<div class="exam-shell">${testHeader(false)}
+    <main id="main-content" class="test-main ${visual ? '' : 'no-passage'}" style="--split:${displayedSplit}%">
+    ${visual ? `<section class="test-passage" id="passage-panel" aria-label="Question context"><div class="passage-content">
+      ${isNumericMath ? numericDirections : `<div class="passage-text" data-annotate="passage">${annotatedText(q.passage, 'passage')}</div>${imageMarkup(q)}`}
+      </div>${notesOpen ? notesPane() : ''}</section>
+      <button type="button" class="split-handle" role="separator" aria-label="Resize reading and question panels" aria-controls="passage-panel" aria-orientation="vertical" aria-valuemin="${notesOpen ? 42 : 25}" aria-valuemax="75" aria-valuenow="${displayedSplit}">${icon('split')}</button>` : ''}
     <section class="test-question" aria-label="Question ${key + 1}"><div class="question-bar"><span class="number-tag">${key + 1}</span>
-    ${button(flagged ? '⚑ Marked for review' : '⚐ Mark for review', 'flag', 'ghost small', `aria-pressed="${flagged}"`)}
-    ${isMC ? button('ABC', 'elimination', 'ghost small eliminate-toggle', `aria-label="Toggle option eliminator" aria-pressed="${eliminating}"`) : ''}</div>
-    <h1 class="prompt">${escape(q.prompt)}</h1>
+    ${button(icon('bookmark') + '<span>Mark for Review</span>', 'flag', 'flag-button', `aria-pressed="${flagged}"`)}
+    ${isMC ? button(icon('eliminator'), 'elimination', 'eliminate-toggle', `aria-label="Toggle option eliminator" aria-pressed="${eliminating}"`) : ''}</div>
+    ${isNumericMath ? `<div class="passage-text" data-annotate="passage">${annotatedText(q.passage, 'passage')}</div>${imageMarkup(q)}` : ''}
+    <h1 class="prompt" data-annotate="prompt">${annotatedText(q.prompt, 'prompt')}</h1>
     ${isMC ? `<div class="choice-list" role="group" aria-label="Answer choices">${q.choices.map((choice, i) => {
       const letter = letters[i];
       const removed = Boolean(crossed()[key]?.[letter]);
       return `<div class="choice-row ${removed ? 'crossed' : ''}">
         ${button(`<span class="letter">${letter}</span><span class="choice-text">${escape(choice)}</span>`, 'choose', `choice ${selected === letter ? 'selected' : ''}`,
           `data-letter="${letter}" aria-pressed="${selected === letter}" ${removed ? 'disabled' : ''}`)}
-        ${eliminating ? button(removed ? '↶' : '×', 'cross', 'eliminate', `data-letter="${letter}" aria-label="${removed ? 'Restore' : 'Eliminate'} choice ${letter}"`) : ''}</div>`;
-    }).join('')}</div>` : `<label class="field numeric">Your answer<input autocomplete="off" spellcheck="false" id="numeric-answer" value="${escape(selected)}" maxlength="100" aria-describedby="numeric-hint">
-      <small id="numeric-hint">Enter a decimal, integer, or fraction such as 3/4.</small></label>`}
-    </section></main>
-    ${readingGuide ? '<div class="reading-guide" aria-hidden="true"></div>' : ''}
-    <footer class="test-footer"><div class="test-wordmark">${brand}</div><div class="navigator">${button(`Question ${key + 1} of ${m.questions.length} <span aria-hidden="true">▴</span>`, 'navigator', 'secondary small', 'aria-haspopup="dialog"')}</div>
-    <div class="test-controls">${button('Back', 'previous', 'secondary small', key === 0 ? 'disabled' : '')}
-    ${button(key + 1 < m.questions.length ? 'Next' : 'Review', 'next', 'primary small')}</div></footer></div>`;
+        ${eliminating ? button(removed ? 'Undo' : `<span class="eliminate-letter">${letter}</span>`, 'cross', `eliminate ${removed ? 'undo' : ''}`, `data-letter="${letter}" aria-label="${removed ? 'Restore' : 'Eliminate'} choice ${letter}"`) : ''}</div>`;
+    }).join('')}</div>` : `<label class="field numeric"><span class="sr-only">Your answer</span><input autocomplete="off" spellcheck="false" id="numeric-answer" value="${escape(selected)}" maxlength="100" aria-describedby="numeric-hint">
+      <span id="numeric-hint">Answer Preview: <output id="answer-preview">${escape(selected)}</output></span></label>`}
+    ${notesOpen && !visual ? notesPane() : ''}</section></main>
+    ${readingGuide ? `<aside class="reading-guide" aria-label="Line Reader" style="left:${lineReader.x}px;top:${lineReader.y}px">
+    <div class="reader-toolbar"><button type="button" class="reader-handle" aria-label="Move line reader with arrow keys">⠿</button>
+    ${button(icon('close'), 'guide', 'popover-close', 'aria-label="Close Line Reader"')}</div>
+    <div class="reader-shade"><span>Drag the handle or use the arrow keys to move the line reader.</span></div><div class="reader-slot"></div><div class="reader-shade"></div></aside>` : ''}
+    ${testFooter(false)}</div>`;
 }
+
 function navigateQuestion(index) {
   const m = currentModule();
   if (index < 0 || index >= m.questions.length) return;
   attempt.question = index;
+  testPopover = '';
   attempt.phase = 'test';
   save();
   show('test');
 }
 function goToReview() {
   attempt.phase = 'module-review';
+  testPopover = '';
   timerHidden = false;
   save();
   show('module-review');
@@ -377,7 +466,7 @@ const views = { home, builder, ready, break: breakPage, test: testPage, 'module-
 function show(next, focusAction, focusAttributes = {}) {
   const changed = view !== next;
   const keepPosition = !changed && next === 'test' && focusAction;
-  const panels = ['.test-passage', '.test-question'];
+  const panels = ['.test-main', '.test-passage', '.test-question'];
   const positions = keepPosition ? panels.map(selector => app.querySelector(selector)?.scrollTop ?? 0) : [];
   view = next;
   app.innerHTML = views[view]();
@@ -470,7 +559,7 @@ app.addEventListener('click', event => {
     return;
   }
   switch (action) {
-    case 'home': show('home'); break;
+    case 'home': if (activeTimedView()) { testPopover = ''; resetMathTools(); } show('home'); break;
     case 'close': modal?.close(); break;
     case 'import': importDialog(); break;
     case 'import-confirm': void importExams(modal, trigger); break;
@@ -495,10 +584,28 @@ app.addEventListener('click', event => {
     case 'end-break': attempt.phase = 'ready'; attempt.deadline = 0; save(); show('ready'); break;
     case 'timer': timerHidden = !timerHidden; trigger.textContent = timerHidden ? 'Show' : 'Hide'; clock(); break;
     case 'calculator': case 'reference': openMathTool(action); break;
-    case 'tools': dialog(`<h2>Testing tools</h2><div class="actions">${button(readingGuide ? 'Hide reading guide' : 'Show reading guide', 'guide', 'secondary')}
-      ${button('Exit to library', 'home', 'ghost')}${button('Close', 'close', 'ghost')}</div><p>The timer continues running while you are away.</p>`, 'Testing tools'); break;
-    case 'guide': readingGuide = !readingGuide; show('test', 'tools'); break;
-    case 'navigator': dialog(`<h2>Question navigator</h2>${tiles()}<div class="actions">${button('Review module', 'module-review', 'secondary')}${button('Close', 'close', 'ghost')}</div>`, 'Question navigator'); break;
+    case 'directions': case 'tools': case 'navigator':
+      testPopover = testPopover === action ? '' : action;
+      show(view, action);
+      break;
+    case 'notes':
+      notesOpen = !notesOpen;
+      testPopover = '';
+      show('test', currentModule().section === 'rw' ? 'notes' : 'tools');
+      break;
+    case 'highlight': highlightSelection(); break;
+    case 'clear-highlights':
+      questionAnnotation(true).highlights = [];
+      save();
+      show('test', 'highlight');
+      break;
+    case 'guide':
+      readingGuide = !readingGuide;
+      testPopover = '';
+      show('test', 'tools');
+      if (readingGuide) app.querySelector('.reader-handle')?.focus();
+      break;
+
     case 'module-review': goToReview(); break;
     case 'back-test': navigateQuestion(currentKey()); break;
     case 'jump': navigateQuestion(Number(index)); break;
@@ -510,7 +617,8 @@ app.addEventListener('click', event => {
     case 'flag': flags()[currentKey()] = !flags()[currentKey()]; save(); show('test', 'flag'); break;
     case 'elimination': eliminating = !eliminating; show('test', 'elimination'); break;
     case 'choose':
-      responses()[currentKey()] = letter;
+      if (responses()[currentKey()] === letter) delete responses()[currentKey()];
+      else responses()[currentKey()] = letter;
       save();
       show('test', 'choose', { letter });
       break;
@@ -538,8 +646,10 @@ app.addEventListener('input', event => {
   if (el.id === 'numeric-answer' && activeTimedView()) {
     if (Date.now() >= attempt.deadline) { clock(); return; }
     responses()[currentKey()] = el.value;
+    app.querySelector('#answer-preview').textContent = el.value;
     save();
   }
+  if (el.id === 'question-note' && view === 'test') { questionAnnotation(true).note = el.value; save(); }
   if (view !== 'builder' || !el.dataset.field || el.matches('select')) return;
   const field = el.dataset.field;
   if (field === 'title') draft.title = el.value;
@@ -569,6 +679,97 @@ app.addEventListener('change', event => {
     app.querySelector(`select[data-field="${field}"]`)?.focus();
   }
 });
+
+function highlightSelection() {
+  const selection = window.getSelection();
+  const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  const container = range?.startContainer.parentElement?.closest('[data-annotate]');
+  if (!container || range.collapsed || !container.contains(range.endContainer)) {
+    const status = app.querySelector('.notes-status');
+    if (status) status.textContent = 'Select text in one passage or question first.';
+    return;
+  }
+  const before = document.createRange();
+  before.selectNodeContents(container);
+  before.setEnd(range.startContainer, range.startOffset);
+  const start = before.toString().length;
+  const end = start + range.toString().length;
+  const part = container.dataset.annotate;
+  const annotation = questionAnnotation(true);
+  const spans = [...annotation.highlights.filter(item => item.part === part), { part, start, end }].sort((a, b) => a.start - b.start);
+  const merged = [];
+  for (const span of spans) {
+    const last = merged.at(-1);
+    if (last && span.start <= last.end) last.end = Math.max(last.end, span.end);
+    else merged.push({ ...span });
+  }
+  annotation.highlights = [...annotation.highlights.filter(item => item.part !== part), ...merged];
+  selection.removeAllRanges();
+  save();
+  show('test', 'highlight');
+}
+
+function resizeSplit(main, handle, position) {
+  const effective = Math.round(Math.min(75, Math.max(25, position)));
+  splitPosition = Math.max(25, effective - (notesOpen ? 17 : 0));
+  const displayed = Math.min(75, splitPosition + (notesOpen ? 17 : 0));
+  main.style.setProperty('--split', displayed + '%');
+  handle.setAttribute('aria-valuenow', displayed);
+}
+function positionReader(reader, x, y) {
+  lineReader = {
+    x: Math.max(0, Math.min(window.innerWidth - reader.offsetWidth, x)),
+    y: Math.max(0, Math.min(window.innerHeight - reader.offsetHeight, y)),
+  };
+  reader.style.left = lineReader.x + 'px';
+  reader.style.top = lineReader.y + 'px';
+}
+app.addEventListener('pointerdown', event => {
+  if (event.target.closest('[data-action="highlight"]')) event.preventDefault();
+  const readerHandle = event.target.closest('.reader-handle');
+  if (readerHandle && event.button === 0) {
+    const reader = readerHandle.closest('.reading-guide');
+    const startX = event.clientX - lineReader.x;
+    const startY = event.clientY - lineReader.y;
+    readerHandle.setPointerCapture(event.pointerId);
+    const move = drag => positionReader(reader, drag.clientX - startX, drag.clientY - startY);
+    readerHandle.addEventListener('pointermove', move);
+    readerHandle.addEventListener('lostpointercapture', () => readerHandle.removeEventListener('pointermove', move), { once: true });
+    return;
+  }
+  const handle = event.target.closest('.split-handle');
+  if (!handle || event.button !== 0) return;
+  const main = handle.closest('.test-main');
+  handle.setPointerCapture(event.pointerId);
+  const move = drag => {
+    const bounds = main.getBoundingClientRect();
+    resizeSplit(main, handle, (drag.clientX - bounds.left) / bounds.width * 100);
+  };
+  handle.addEventListener('pointermove', move);
+  handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', move), { once: true });
+});
+app.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && testPopover) {
+    const action = testPopover;
+    testPopover = '';
+    show(view, action);
+    return;
+  }
+  if (event.target.matches('.reader-handle') && event.key.startsWith('Arrow')) {
+    event.preventDefault();
+    const x = event.key === 'ArrowLeft' ? -12 : event.key === 'ArrowRight' ? 12 : 0;
+    const y = event.key === 'ArrowUp' ? -12 : event.key === 'ArrowDown' ? 12 : 0;
+    positionReader(event.target.closest('.reading-guide'), lineReader.x + x, lineReader.y + y);
+    return;
+  }
+  if (!event.target.matches('.split-handle')) return;
+  const current = Number(event.target.getAttribute('aria-valuenow'));
+  const positions = { ArrowLeft: current - 3, ArrowRight: current + 3, Home: 25, End: 75 };
+  if (!(event.key in positions)) return;
+  event.preventDefault();
+  resizeSplit(event.target.closest('.test-main'), event.target, positions[event.key]);
+});
+
 
 window.addEventListener('focus', clock);
 setInterval(clock, 250);
