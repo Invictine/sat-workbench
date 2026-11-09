@@ -1,0 +1,47 @@
+# Module
+
+Module is a browser-based workbench for building and taking timed SAT-style practice exams. Exams have fixed, author-defined modules and report raw results. The testing layout is inspired by Bluebook.
+
+## Start
+
+Open the hosted Site or build locally with Node.js.
+
+```sh
+npm ci
+npm test
+npm run build
+```
+
+Open `dist/index.html` in a browser. The build is a standalone file. Question data, attempts, and results live in the browser's storage for that copy of Module. Use the exam editor's JSON export to move a test to another device. Desmos and externally hosted question images require internet access.
+
+## Import and customize
+
+Use **Import questions** to upload or paste CSV or JSON. Module includes a sample exam and a downloadable CSV template. In the editor, set the order and timing of the modules, edit individual questions, and choose whether to include a break between Reading and Writing and Math.
+
+The CSV fields `section,module,minutes,prompt,answer` are required. Use `rw` or `math` for section. Put all four choices in `a,b,c,d` and use a letter A–D for the key. For numeric responses, leave all four choice columns blank and give a decimal, integer, or fraction as the key. You can quote a comma-separated list of accepted numeric values. Optional columns include `passage,explanation,skill,image,imageAlt,title`. A module can have any positive number of questions. Rows for each module share the same duration, in minutes.
+
+JSON exported from the exam editor is directly re-importable. For hand-authored JSON, use this shape.
+
+```json
+{
+  "title": "Algebra warm-up",
+  "breakMinutes": 0,
+  "modules": [
+    {
+      "section": "math",
+      "minutes": 5,
+      "questions": [
+        {
+          "prompt": "If 2x = 1, what is x?",
+          "choices": [],
+          "answer": "1/2",
+          "skill": "Algebra",
+          "explanation": "Divide both sides by 2."
+        }
+      ]
+    }
+  ]
+}
+```
+
+The standard SAT format uses two 32-minute Reading and Writing modules, two 35-minute Math modules, and a 10-minute break between the sections. The official test also uses adaptive routing and scaled scoring. See [College Board's SAT structure](https://satsuite.collegeboard.org/sat/whats-on-the-test/structure). Math opens the [Desmos College Board testing calculator](https://www.desmos.com/testing/collegeboard/graphing).
