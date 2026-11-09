@@ -14,6 +14,12 @@ npm run build
 
 Open `dist/index.html` in a browser. The build is a standalone file. Question data, attempts, and results live in the browser's storage for that copy of Module. Use the exam editor's JSON export to move a test to another device. Desmos and externally hosted question images require internet access.
 
+## Deploy to Cloudflare Workers
+
+Run `npm ci` and `npx wrangler deploy` from the project directory with an authenticated Cloudflare account. Wrangler rebuilds the app and uploads the static output.
+
+If you used Module at another URL, export each custom exam there and import it at the Workers URL. Attempt and result history stays in the browser storage for the original URL.
+
 ## Import and customize
 
 Use **Import questions** to upload or paste CSV or JSON. Module includes a sample exam and a downloadable CSV template. In the editor, set the order and timing of the modules, edit individual questions, and choose whether to include a break between Reading and Writing and Math.
