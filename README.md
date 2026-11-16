@@ -1,5 +1,11 @@
 # Module
 
+Build and sit timed SAT-style practice exams in your browser and review raw results after each attempt.
+
+## Take or build an exam
+
+Open the sample exam to try the testing interface. To make your own, choose **Import questions**, load a CSV or JSON question set, and set module timing in the editor. Export the exam as JSON to reuse it elsewhere. Attempts and results stay in the browser where they were taken. Module is independent practice software.
+
 Module is a browser-based workbench for building and taking timed SAT-style practice exams. Exams have fixed, author-defined modules and report raw results. The testing layout is inspired by Bluebook.
 
 ## Start
