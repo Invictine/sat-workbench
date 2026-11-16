@@ -1,6 +1,8 @@
 # Module - SAT Practice Workbench
 
-Build and take timed SAT-style practice exams in your browser, then review raw results after each attempt. Questions and attempts are stored in that browser copy; use the JSON export to move an exam to another device.
+Practice should let you work on the test and on the test you need. Module pairs a timed exam runner with an editor for your own CSV or JSON questions, then keeps attempts beside the exam for review. Export/import moves a custom set between browser copies; results stay local.
+
+Bring your own question set or fork the workbench for a different exam format; keep score claims tied to what the practice actually measures.
 
 ## Take or build an exam
 
