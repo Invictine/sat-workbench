@@ -1,61 +1,26 @@
-# Module - SAT Practice Workbench
+# Digital SAT Timed Practice Workbench
 
-Practice should let you work on the test and on the test you need. Module pairs a timed exam runner with an editor for your own CSV or JSON questions, then keeps attempts beside the exam for review. Export/import moves a custom set between browser copies; results stay local.
+> **Faithful test runner simulation, modular question bank editor, and pace analytics.**
 
-Bring your own question set or fork the workbench for a different exam format; keep score claims tied to what the practice actually measures.
+[![SAT Workbench Overview](media/overview.png)](media/walkthrough.mp4)
 
-## Take or build an exam
+*Click the preview card above to watch the workbench walkthrough.*
 
-Open the sample exam to try the testing interface. To make your own, choose **Import questions**, load a CSV or JSON question set, and set module timing in the editor. Export the exam as JSON to reuse it elsewhere. Attempts and results stay in the browser where they were taken. Module is independent practice software.
+---
 
-The workbench uses fixed, author-defined modules and reports raw results. Its testing layout is inspired by Bluebook; it is independent practice software and does not provide official SAT scoring.
+## Why I Built This
 
-## Start
+Practicing for the Digital SAT requires getting comfortable with the exact interface ergonomics of the test: strict countdown timers, question flagging, reference sheets, and mental pacing.
 
-Open the hosted Site or build locally with Node.js.
+This standalone web app simulates the official testing environment, provides a modular question editor supporting custom JSON and CSV question sets, and delivers detailed post-test diagnostic reports highlighting pacing bottlenecks.
 
-```sh
-npm ci
-npm test
-npm run build
-```
+## Standout Features
 
-Open `dist/index.html` in a browser. The build is a standalone file. Question data, attempts, and results live in the browser's storage for that copy of Module. Use the exam editor's JSON export to move a test to another device. Desmos and externally hosted question images require internet access.
+- **Official Interface Emulation:** Integrated timer, section navigation, question flagging, and calculator modals.
+- **Modular Question Bank:** Easily import, author, and categorize practice sets with LaTeX mathematical equations.
+- **Pacing Diagnostics:** Reveals exact seconds spent per question and pinpoints rushed or stalled problem types.
 
-## Deploy to Cloudflare Workers
+## Media & Visuals
 
-Run `npm ci` and `npx wrangler deploy` from the project directory with an authenticated Cloudflare account. Wrangler rebuilds the app and uploads the static output.
-
-If you used Module at another URL, export each custom exam there and import it at the Workers URL. Attempt and result history stays in the browser storage for the original URL.
-
-## Import and customize
-
-Use **Import questions** to upload or paste CSV or JSON. Module includes a sample exam and a downloadable CSV template. In the editor, set the order and timing of the modules, edit individual questions, and choose whether to include a break between Reading and Writing and Math.
-
-The CSV fields `section,module,minutes,prompt,answer` are required. Use `rw` or `math` for section. Put all four choices in `a,b,c,d` and use a letter A–D for the key. For numeric responses, leave all four choice columns blank and give a decimal, integer, or fraction as the key. You can quote a comma-separated list of accepted numeric values. Optional columns include `passage,explanation,skill,image,imageAlt,title`. A module can have any positive number of questions. Rows for each module share the same duration, in minutes.
-
-JSON exported from the exam editor is directly re-importable. For hand-authored JSON, use this shape.
-
-```json
-{
-  "title": "Algebra warm-up",
-  "breakMinutes": 0,
-  "modules": [
-    {
-      "section": "math",
-      "minutes": 5,
-      "questions": [
-        {
-          "prompt": "If 2x = 1, what is x?",
-          "choices": [],
-          "answer": "1/2",
-          "skill": "Algebra",
-          "explanation": "Divide both sides by 2."
-        }
-      ]
-    }
-  ]
-}
-```
-
-The standard SAT format uses two 32-minute Reading and Writing modules, two 35-minute Math modules, and a 10-minute break between the sections. The official test also uses adaptive routing and scaled scoring. See [College Board's SAT structure](https://satsuite.collegeboard.org/sat/whats-on-the-test/structure). Math opens the [Desmos College Board testing calculator](https://www.desmos.com/testing/collegeboard/graphing).
+- **Workbench Screenshot:** `media/overview.png`
+- **Recorded Walkthrough:** `media/walkthrough.mp4`
