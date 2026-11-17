@@ -1,9 +1,9 @@
 # Module - SAT Practice Workbench
 
-Standardized exam preparation requires realistic simulation paired with immediate access to custom practice material. Module combines a Bluebook-inspired timed practice exam interface with an integrated editor supporting portable CSV and JSON question sets, question bookmarking, and local result tracking. The client builds into a standalone browser bundle with local test persistence and zero telemetry. Import your own question sets or fork the workbench to support other examination formats.
+Standardized exam preparation requires realistic simulation paired with immediate access to custom practice material. Module combines a Bluebook-inspired timed practice exam interface with an integrated editor supporting portable CSV and JSON question sets, question bookmarking, and local result tracking. The client builds into a standalone browser bundle with local test persistence. Import your own question sets or fork the workbench to support other examination formats.
 
 [![Module - SAT Practice Workbench](media/overview.png)](media/walkthrough.mp4)
-*Click preview above to watch recorded interface demo.*
+*Click preview above to watch illustrated project overview.*
 
 
 ## Take or build an exam
