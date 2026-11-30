@@ -1,5 +1,5 @@
 import { DIFFICULTIES } from './data.js';
-import { SAT_FORMAT, dueItems, filterPool, skillStats, studyDay, studyWeek } from './practice.js';
+import { SAT_FORMAT, dueItems, filterPool, normalizeFilters, skillStats, studyDay, studyWeek, topicKey } from './practice.js';
 
 const titleCase = value => value.charAt(0).toUpperCase() + value.slice(1);
 const letters = ['A', 'B', 'C', 'D'];
@@ -16,24 +16,37 @@ export function createPracticeViews({ button, escape, imageMarkup, icon }) {
       <progress value="${Math.min(done, study.goal)}" max="${study.goal}" aria-label="Daily question goal progress"></progress>
       <form data-study-form="goal" class="goal-form"><label for="study-goal">Questions per day</label><input id="study-goal" name="goal" type="number" min="1" max="500" value="${study.goal}" required><button class="btn secondary small" type="submit">Save goal</button></form></section></div>
       <div class="study-paths">
-        <div><h2>Free-range practice</h2><p>Pick a topic and difficulty. Get feedback as you go.</p>${button(study.session?.mode === 'free' ? 'Resume practice' : 'Set up practice', study.session?.mode === 'free' ? 'study-resume' : 'study-setup', 'primary small')}${study.session?.mode === 'free' ? button('Change filters', 'study-setup', 'ghost small') : ''}</div>
+        <div><h2>Free-range practice</h2><p>Pick topics and a difficulty. Get feedback as you go.</p>${button(study.session?.mode === 'free' ? 'Resume practice' : 'Set up practice', study.session?.mode === 'free' ? 'study-resume' : 'study-setup', 'primary small')}${study.session?.mode === 'free' ? button('Change filters', 'study-setup', 'ghost small') : ''}</div>
         <div><h2>Timed sections</h2><p>Work under the SAT time limit with feedback after submission.</p>${button('Choose a section', 'timed-setup', 'secondary small')}</div>
         <div><h2>Spaced review</h2><p>Questions due for review <strong data-due-count>${due}</strong></p>${button(study.reviewSession?.item ? 'Resume review' : 'Review due questions', 'study-review', 'secondary small', due || study.reviewSession?.item ? '' : 'disabled')}</div>
       </div></section>`;
   }
 
   function setup(items, filters) {
-    const section = filters.section ?? '';
-    const skill = filters.skill ?? '';
-    const difficulty = filters.difficulty ?? '';
-    const topics = [...new Set(filterPool(items, { section }).map(item => item.skill))].sort((a, b) => a.localeCompare(b));
-    const matching = filterPool(items, filters).length;
+    const normalized = normalizeFilters(filters);
+    const { section, topics: selectedTopics, difficulty } = normalized;
+    const selected = new Set(selectedTopics);
+    const sections = section ? [section] : Object.keys(SAT_FORMAT);
+    const matching = filterPool(items, normalized).length;
     const difficulties = [...DIFFICULTIES, 'unrated'];
+    const topicGroups = sections.map(key => {
+      const topics = [...new Set(items.filter(item => item.section === key).map(item => item.skill))].sort((a, b) => a.localeCompare(b));
+      const checkedCount = topics.filter(topic => selected.has(topicKey(key, topic))).length;
+      return `<fieldset class="topic-group" data-topic-section="${key}"><legend>${escape(sectionLabel(key))}</legend>
+        <div class="topic-group-actions"><span>${checkedCount} of ${topics.length} selected</span>
+          <button type="button" class="topic-action" data-topic-action="all" data-topic-section="${key}">Select all</button>
+          <button type="button" class="topic-action" data-topic-action="none" data-topic-section="${key}">Clear</button></div>
+        <div class="topic-options">${topics.map(topic => {
+          const value = topicKey(key, topic);
+          return `<label class="topic-option"><input type="checkbox" name="topics" value="${escape(value)}" ${selected.has(value) ? 'checked' : ''}><span>${escape(topic)}</span></label>`;
+        }).join('')}</div></fieldset>`;
+    }).join('');
     return `<section class="study-page" aria-labelledby="study-title"><div class="study-heading"><h1 id="study-title">Free-range practice</h1><p>Missed questions come back when they’re due. You can keep practicing for as long as you like.</p></div>
       <form class="study-settings" data-study-form="practice"><div class="study-fields">
       <div class="field"><label for="practice-section">Section</label><select id="practice-section" name="section">${option('', 'Both sections', section)}${Object.entries(SAT_FORMAT).map(([key, format]) => option(key, format.name, section)).join('')}</select></div>
-      <div class="field"><label for="practice-topic">Topic</label><select id="practice-topic" name="skill">${option('', 'All topics', skill)}${topics.map(topic => option(topic, topic, skill)).join('')}</select></div>
       <div class="field"><label for="practice-difficulty">Difficulty</label><select id="practice-difficulty" name="difficulty">${option('', 'Any difficulty', difficulty)}${difficulties.map(value => option(value, titleCase(value), difficulty)).join('')}</select></div></div>
+      <p class="study-caption topic-hint">Choose any topics, or leave them all unchecked to practice every topic in the selected section.</p>
+      <div class="topic-picker" aria-label="Choose topics">${topicGroups}</div>
       <div class="study-settings-footer"><p role="status">${matching ? `${matching} matching ${matching === 1 ? 'question' : 'questions'}` : 'No matches. Choose another topic or difficulty.'}</p>
       <button type="submit" class="btn primary" ${matching ? '' : 'disabled'}>Start practice</button></div></form></section>`;
   }

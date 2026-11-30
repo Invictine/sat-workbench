@@ -10,5 +10,9 @@
   "devDependencies": {
     "esbuild": "^0.28.2",
     "wrangler": "^4.158.0"
+  },
+  "dependencies": {
+    "@simplewebauthn/browser": "^14.0.0",
+    "@simplewebauthn/server": "^14.1.0"
   }
 }

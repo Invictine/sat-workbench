@@ -3,24 +3,32 @@ import { openMathTool, resetMathTools } from './calculator.js';
 import { icon, numericDirections } from './exam-ui.js';
 import { MATH_QUESTIONS } from './math-bank.js';
 import { RW_QUESTIONS } from './rw-bank.js';
-import { dueItems, filterPool, importHistory, nextPracticeItem, questionPool, recordAnswer, recordModule, studyDay, studyState, timedExam } from './practice.js';
+import { dueItems, filterPool, importHistory, nextPracticeItem, normalizeFilters, questionPool, recordAnswer, recordModule, studyDay, studyState, timedExam, topicKey } from './practice.js';
 import { createPracticeViews } from './practice-ui.js';
+import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser';
+import { createAccountSync, requestApi } from './account-sync.js';
 
 const app = document.querySelector('#app');
 const announcements = document.querySelector('#announcements');
 const storageKey = 'module.sat-practice.v1';
+const accountChangeKey = 'module.sat-account.changed';
 const saved = load();
 let exams = saved.exams ?? [];
 let attempt = saved.attempt ?? null;
 let history = saved.history ?? [];
-const study = studyState(saved.study);
+let study = studyState(saved.study);
+let account = null;
+let accountSync = null;
+let authAvailable = false;
+let authBusy = false;
+let transferableGuest;
 const builtIn = { rw: RW_QUESTIONS, math: MATH_QUESTIONS };
 const starterBank = { modules: Object.entries(builtIn).map(([section, questions]) => ({ section, questions })) };
 let poolCache;
 let studyFilters = study.filters;
 let drillMode = 'free';
 let replacementExam;
-let view = 'home';
+let view = 'boot';
 let draft;
 let editId;
 let editingModule = 0;
@@ -44,7 +52,13 @@ function load() {
   catch { return {}; }
 }
 function save() {
-  try { localStorage.setItem(storageKey, JSON.stringify({ exams, attempt, history, study })); }
+  const snapshot = { exams, attempt, history, study };
+  if (accountSync) {
+    transferableGuest = undefined;
+    accountSync.queue(snapshot);
+    return;
+  }
+  try { localStorage.setItem(storageKey, JSON.stringify(snapshot)); }
   catch { storageWarning = 'Browser storage is unavailable or full. Keep this tab open and export any exams you want to keep.'; }
 }
 function escape(value) {
@@ -56,15 +70,16 @@ const brand = '<span class="brand-mark" aria-hidden="true">▤</span><span class
 const button = (label, action, cls = 'secondary', extra = '') =>
   `<button type="button" class="btn ${cls}" data-action="${action}" ${extra}>${label}</button>`;
 const studyViews = createPracticeViews({ button, escape, imageMarkup, icon });
+const accountButton = () => authAvailable ? button(account ? 'Account' : 'Sign in', 'account', 'secondary small account-button') : '';
 const shell = content => `<header class="shell-header"><div class="shell-inner">
   <button type="button" class="brand" data-action="home" aria-label="Module home">${brand}</button>
-  <nav class="shell-nav" aria-label="Main navigation">${button('Exam library', 'home', 'ghost small')}${button('Import questions', 'import', 'secondary small')}</nav>
+  <nav class="shell-nav" aria-label="Main navigation">${button('Exam library', 'home', 'ghost small')}${button('Import questions', 'import', 'secondary small')}${accountButton()}</nav>
   </div></header><main class="page" id="main-content">${storageWarning ? `<p class="notice">${escape(storageWarning)}</p>` : ''}${content}</main>
-  <footer class="site-footer"><span>Module · Independent SAT practice</span><span>Exams and results saved in this browser</span></footer>`;
+  <footer class="site-footer"><span>Module · Independent SAT practice</span><span>${account ? 'Account progress and exams sync when online' : 'Exams and results saved in this browser'}</span></footer>`;
 
 function libraryFrame(content) {
   return `<div class="library-shell"><header class="library-header"><button type="button" class="brand" data-action="home" aria-label="Module home">${brand}</button>
-    <nav class="library-header-actions" aria-label="Practice navigation">${button('Practice', 'home', 'ghost small', view === 'home' ? 'aria-current="page"' : '')}${button('Progress', 'progress', 'ghost small', view === 'progress' ? 'aria-current="page"' : '')}${button('Import questions', 'import', 'ghost small')}</nav></header>
+    <nav class="library-header-actions" aria-label="Practice navigation">${button('Practice', 'home', 'ghost small', view === 'home' ? 'aria-current="page"' : '')}${button('Progress', 'progress', 'ghost small', view === 'progress' ? 'aria-current="page"' : '')}${button('Import questions', 'import', 'ghost small')}${accountButton()}</nav></header>
     <main class="library-main" id="main-content">${storageWarning ? `<p class="notice">${escape(storageWarning)}</p>` : ''}${content}</main>
     <footer class="library-footer">Module · Independent SAT practice</footer></div>`;
 }
@@ -136,6 +151,23 @@ function startDrill(mode, filters = {}) {
   nextDrill();
 }
 
+function openStudySetup(filters) {
+  const normalized = normalizeFilters(filters);
+  const selected = new Set(normalized.topics);
+  const topics = studyPool().flatMap(item => {
+    const key = topicKey(item.section, item.skill);
+    return selected.has(key) || selected.has(topicKey('*', item.skill)) ? [key] : [];
+  });
+  studyFilters = { ...normalized, topics: [...new Set(topics)] };
+  show('study-setup');
+}
+
+function updateTopics(form) {
+  const checkboxes = [...form.querySelectorAll('[name="topics"]')];
+  const displayed = new Set(checkboxes.map(input => input.value));
+  studyFilters.topics = [...studyFilters.topics.filter(key => !displayed.has(key)), ...checkboxes.filter(input => input.checked).map(input => input.value)];
+}
+
 
 const emptyQuestion = () => ({ id: makeId(), passage: '', prompt: '', choices: ['', '', '', ''], answer: '', explanation: '', skill: '', image: '' });
 function openBuilder(exam, duplicate = false) {
@@ -195,6 +227,124 @@ function dialog(content, label) {
   app.append(modal);
   modal.showModal();
   return modal;
+}
+
+function useSnapshot(snapshot = {}) {
+  exams = snapshot.exams ?? [];
+  attempt = snapshot.attempt ?? null;
+  history = snapshot.history ?? [];
+  study = studyState(snapshot.study);
+  studyFilters = study.filters;
+  draft = editId = result = replacementExam = undefined;
+  storageWarning = '';
+  resetModuleTools();
+  if (importHistory(study, history) && history.length) save();
+  show('home');
+}
+
+function hasGuestProgress(guest) {
+  return guest.exams?.length || guest.attempt || guest.history?.length || guest.study?.session
+    || (guest.study && (guest.study.goal !== 15 || Object.keys(guest.study.records ?? {}).length));
+}
+
+function updateSyncStatus() {
+  const state = accountSync?.status();
+  const message = {
+    saved: 'Saved to your account.', saving: 'Syncing your changes…',
+    pending: 'Changes are waiting to sync on this device.', conflict: 'Another device saved changes. Choose which progress to keep.',
+    expired: 'Your session changed. Sign in again to continue syncing.', large: 'This snapshot is too large to sync. Remove large embedded images from your exams and try again.',
+  }[state];
+  const status = app.querySelector('[data-sync-status]');
+  if (status) status.textContent = message ?? '';
+  for (const node of app.querySelectorAll('[data-sync-visible]')) node.hidden = !node.dataset.syncVisible.split(' ').includes(state);
+}
+
+function accountDialog() {
+  const close = button('Close', 'close', 'ghost small');
+  if (!account) {
+    const passkeys = browserSupportsWebAuthn();
+    dialog(`<div class="section-head"><h2>Sign in to Module</h2>${close}</div>
+      <p>${passkeys ? 'Use a passkey from your device or password manager to sync your exams and progress.' : 'This browser does not support passkeys. You can still practice as a guest.'}</p>
+      ${passkeys ? `<div class="actions account-actions">${button('Sign in with a passkey', 'account-login', 'primary')}</div>
+      <form data-account-form="register" class="account-register"><h3>New to Module?</h3>
+        <label class="field" for="account-name">Display name<input id="account-name" name="name" maxlength="60" autocomplete="nickname" required></label>
+        <button type="submit" class="btn secondary">Create account with a passkey</button></form>` : ''}
+      <p data-account-error class="notice error" role="alert" hidden></p>`, 'Sign in to Module');
+    return;
+  }
+  dialog(`<div class="section-head"><h2>Your account</h2>${close}</div><p class="account-name">${escape(account.name)}</p>
+    <p data-sync-status role="status"></p><p data-account-error class="notice error" role="alert" hidden></p>
+    ${transferableGuest ? `<p>You have guest progress in this browser. You can copy it to your account.</p>${button('Copy guest progress', 'account-import', 'primary')}` : ''}
+    <div class="actions account-actions">${button('Retry sync', 'account-retry', 'secondary', 'data-sync-visible="pending large" hidden')}
+    ${button('Keep this device’s progress', 'account-keep', 'primary', 'data-sync-visible="conflict" hidden')}
+    ${button('Use account progress', 'account-remote', 'secondary', 'data-sync-visible="conflict" hidden')}
+    ${button('Sign in again', 'account-login', 'primary', 'data-sync-visible="expired" hidden')}
+    ${button('Sign out', 'account-logout', 'ghost')}</div>`, 'Your account');
+  updateSyncStatus();
+}
+
+async function openAccount(user, offerImport = false) {
+  const guest = load();
+  const remote = await requestApi('/api/profile', { accountId: user.id });
+  accountSync?.dispose();
+  account = user;
+  accountSync = createAccountSync({ userId: user.id, remote, onChange: updateSyncStatus });
+  const snapshot = accountSync.getSnapshot();
+  transferableGuest = !snapshot && hasGuestProgress(guest) ? guest : undefined;
+  useSnapshot(snapshot ?? {});
+  if (offerImport && transferableGuest) accountDialog();
+  void accountSync.flush();
+}
+
+function openGuest() {
+  accountSync?.dispose();
+  accountSync = account = null;
+  transferableGuest = undefined;
+  useSnapshot(load());
+}
+
+function announceAccountChange() {
+  try { localStorage.setItem(accountChangeKey, makeId()); } catch { /* Session still applies to this tab. */ }
+}
+
+async function reopenSession() {
+  if (authBusy || !/^https?:$/.test(location.protocol)) return;
+  const { user } = await requestApi('/api/auth/session');
+  authAvailable = true;
+  if (user && user.id !== account?.id) await openAccount(user);
+  else if (!user && account) openGuest();
+}
+
+async function runAccountAction(modal, action) {
+  if (authBusy) return;
+  authBusy = true;
+  const errorNode = modal.querySelector('[data-account-error]');
+  errorNode.hidden = true;
+  const buttons = [...modal.querySelectorAll('button')];
+  buttons.forEach(control => { control.disabled = true; });
+  try {
+    await action();
+  } catch (error) {
+    if (modal.isConnected) {
+      errorNode.textContent = error.name === 'NotAllowedError' || error.name === 'WebAuthnError'
+        ? 'The passkey request did not finish. Try again on this device or choose another passkey.' : error.message;
+      errorNode.hidden = false;
+    }
+  } finally {
+    authBusy = false;
+    buttons.forEach(control => { control.disabled = false; });
+    updateSyncStatus();
+  }
+}
+
+async function authenticate(mode, name) {
+  const endpoint = `/api/auth/${mode}`;
+  const { options } = await requestApi(`${endpoint}/options`, { method: 'POST', body: mode === 'register' ? { name } : {} });
+  const response = mode === 'register' ? await startRegistration({ optionsJSON: options }) : await startAuthentication({ optionsJSON: options });
+  const { user } = await requestApi(`${endpoint}/verify`, { method: 'POST', body: response });
+  await openAccount(user, true);
+  announceAccountChange();
+  announce(`Signed in as ${user.name}.`);
 }
 function importDialog() {
   dialog(`<div class="section-head"><div><p class="eyebrow">EXAM LIBRARY</p><h2>Import questions</h2></div>${button('✕', 'close', 'ghost small', 'aria-label="Close import"')}</div>
@@ -327,7 +477,7 @@ function clockText() {
   return Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0');
 }
 function clock() {
-  if (!attempt) return;
+  if (view === 'boot' || !attempt) return;
   if (['test', 'module-review'].includes(attempt.phase) && Date.now() >= attempt.deadline) {
     announce('Time is up. Your module has been submitted.');
     finishModule({ background: !activeTimedView(), answeredAt: attempt.deadline });
@@ -621,6 +771,16 @@ function mutateDraft(action, index, direction) {
 const draftActions = new Set(['module-edit', 'question-edit', 'add-module', 'remove-module', 'move-module', 'add-question', 'remove-question', 'move-question']);
 const activeTimedView = () => attempt && ['test', 'module-review'].includes(view);
 app.addEventListener('click', event => {
+  const topicAction = event.target.closest('button[data-topic-action]');
+  if (topicAction) {
+    const { topicAction: choice, topicSection } = topicAction.dataset;
+    const group = topicAction.closest('fieldset');
+    group.querySelectorAll('[name="topics"]').forEach(input => { input.checked = choice === 'all'; });
+    updateTopics(group.form);
+    show('study-setup');
+    app.querySelector(`button[data-topic-action="${choice}"][data-topic-section="${topicSection}"]`)?.focus();
+    return;
+  }
   const trigger = event.target.closest('button[data-action]');
   if (!trigger || trigger.disabled) return;
   const { action, id, index, letter, dir } = trigger.dataset;
@@ -643,11 +803,34 @@ app.addEventListener('click', event => {
       if (exam) startExam(exam);
       break;
     }
-    case 'study-setup': studyFilters = { ...study.filters }; show('study-setup'); break;
-    case 'study-skill': studyFilters = { section: trigger.dataset.section, skill: trigger.dataset.skill, difficulty: '' }; show('study-setup'); break;
+    case 'study-setup': openStudySetup(study.filters); break;
+    case 'study-skill': openStudySetup({ section: trigger.dataset.section, topics: [topicKey(trigger.dataset.section, trigger.dataset.skill)] }); break;
     case 'study-resume': drillMode = 'free'; if (drillSession()?.item) show('drill'); break;
     case 'study-review': startDrill('review'); break;
     case 'study-next': nextDrill(); break;
+    case 'account': accountDialog(); break;
+    case 'account-login': void runAccountAction(modal, () => authenticate('login')); break;
+    case 'account-import': {
+      if (!transferableGuest) break;
+      useSnapshot(transferableGuest);
+      save();
+      announce('Guest progress copied to your account.');
+      break;
+    }
+    case 'account-logout': void runAccountAction(modal, async () => {
+      await accountSync.flush();
+      if (!accountSync.canLeave()) throw new Error('Your unsynced changes could not be saved on this device. Sync before signing out.');
+      await requestApi('/api/auth/logout', { method: 'POST', accountId: account.id });
+      openGuest();
+      announceAccountChange();
+      announce('Signed out.');
+    }); break;
+    case 'account-retry': void runAccountAction(modal, () => accountSync.flush()); break;
+    case 'account-keep': void runAccountAction(modal, () => accountSync.replaceRemote()); break;
+    case 'account-remote': void runAccountAction(modal, async () => {
+      const snapshot = await accountSync.useRemote();
+      if (accountSync.status() === 'saved') useSnapshot(snapshot ?? {});
+    }); break;
     case 'close': modal?.close(); break;
     case 'import': importDialog(); break;
     case 'import-confirm': void importExams(modal, trigger); break;
@@ -753,11 +936,16 @@ app.addEventListener('input', event => {
 
 app.addEventListener('change', event => {
   const el = event.target;
-  if (el.closest('[data-study-form="practice"]') && el.matches('select')) {
-    studyFilters = { ...studyFilters, [el.name]: el.value };
-    if (el.name === 'section') studyFilters.skill = '';
+  const practiceForm = el.closest('[data-study-form="practice"]');
+  if (practiceForm) {
+    if (el.name === 'topics') updateTopics(practiceForm);
+    else studyFilters[el.name] = el.value;
     show('study-setup');
-    app.querySelector(`[data-study-form="practice"] select[name="${el.name}"]`)?.focus();
+    const control = el.name === 'topics'
+      ? [...app.querySelectorAll('input[name="topics"]')].find(input => input.value === el.value)
+      : app.querySelector(`[data-study-form="practice"] select[name="${el.name}"]`);
+    control?.focus({ preventScroll: true });
+    return;
   }
   if (el.id === 'result-filter') {
     resultFilter = el.value;
@@ -781,6 +969,12 @@ app.addEventListener('change', event => {
 app.addEventListener('submit', event => {
   const form = event.target;
   const kind = form.dataset.studyForm;
+  if (form.dataset.accountForm === 'register') {
+    event.preventDefault();
+    const name = String(new FormData(form).get('name') ?? '').trim();
+    void runAccountAction(form.closest('dialog'), () => authenticate('register', name));
+    return;
+  }
   if (!kind) return;
   event.preventDefault();
   const fields = new FormData(form);
@@ -794,8 +988,7 @@ app.addEventListener('submit', event => {
     announce(`Daily goal saved. ${goal} questions per day.`);
   }
   if (kind === 'practice') {
-    const filters = Object.fromEntries(fields);
-    if (filterPool(studyPool(), filters).length) startDrill('free', filters);
+    if (filterPool(studyPool(), studyFilters).length) startDrill('free', studyFilters);
   }
   if (kind === 'answer') {
     const session = drillSession();
@@ -904,7 +1097,14 @@ app.addEventListener('keydown', event => {
 
 window.addEventListener('focus', clock);
 window.addEventListener('focus', updateStudyOverview);
+window.addEventListener('focus', () => { if (!authBusy) void accountSync?.flush(); });
+window.addEventListener('online', () => { void accountSync?.flush(); });
+window.addEventListener('storage', event => {
+  if (event.key === accountChangeKey) void reopenSession().catch(() => {});
+});
 setInterval(clock, 250);
 setInterval(updateStudyOverview, 15_000);
-if (importHistory(study, history) && history.length) save();
-show('home');
+app.innerHTML = '<main class="page" aria-busy="true"><p role="status">Opening Module…</p></main>';
+void reopenSession().catch(() => {}).finally(() => {
+  if (view === 'boot') useSnapshot(saved);
+});

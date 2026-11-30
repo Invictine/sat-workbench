@@ -8,16 +8,22 @@ Standardized exam preparation requires realistic simulation paired with immediat
 
 ## Take or build an exam
 
-Open the sample exam to try the testing interface. To make your own, choose **Import questions**, load a CSV or JSON question set, and set module timing in the editor. Export the exam as JSON to reuse it elsewhere. Attempts and results stay in the browser where they were taken. Module is independent practice software.
+Open the sample exam to try the testing interface. To make your own, choose **Import questions**, load a CSV or JSON question set, and set module timing in the editor. Export the exam as JSON to reuse it elsewhere. Module is independent practice software.
 
 The workbench uses fixed, author-defined modules and reports raw results. Its testing layout is inspired by Bluebook; it is independent practice software and does not provide official SAT scoring.
 
 ## Daily practice
 
 - **Timed sections** has one- and two-module options for Reading and Writing (27 questions in 32 minutes per module) and Math (22 questions in 35 minutes per module). Timed sections use the original built-in bank and hold feedback until submission.
-- **Free-range practice** draws from the built-in bank and your imported exams. Filter by section, topic, and difficulty, and keep going with immediate feedback. Questions without a difficulty tag appear under Unrated.
+- **Free-range practice** draws from the built-in bank and your imported exams. Pick one or both sections, select any combination of topics, and set a difficulty. Leave topics unchecked to practice every topic in the selected section. Questions without a difficulty tag appear under Unrated.
 - **Spaced review** brings a missed answer back after 10 minutes. Successful reviews extend the interval to 1, 3, 7, 14, 30, and then 60 days. Miss it again and the interval resets. Due items also take priority in matching free-range practice.
-- **Daily goal and progress** count checked practice answers and submitted exam answers, including reviews. Topic accuracy uses the first answer to each unique question. The goal resets each day using the browser’s local date. Progress and review schedules stay in the same browser and site.
+- **Daily goal and progress** count checked practice answers and submitted exam answers, including reviews. Topic accuracy uses the first answer to each unique question. The goal resets each day using the browser’s local date.
+
+## Sign in and sync
+
+The hosted Workbench supports passkey sign-in. Use a passkey from your device, a synced password manager, or a security key with passkey support. Your account syncs custom exams, in-progress attempts, goals, filters, and review history. Account access depends on access to your passkey.
+
+Guest practice stays in your browser. When you open an empty account, you can copy that browser’s guest progress into it. If another device saves while you have pending changes, open **Account** to choose which progress to keep.
 
 ## Start
 
@@ -33,9 +39,9 @@ Open `dist/index.html` in a browser. The build is a standalone file. Question da
 
 ## Deploy to Cloudflare Workers
 
-Run `npm ci` and `npx wrangler deploy` from the project directory with an authenticated Cloudflare account. Wrangler rebuilds the app and uploads the static output.
+Run `npm ci`, `npx wrangler d1 migrations apply DB --remote`, and `npx wrangler deploy` from the project directory with an authenticated Cloudflare account. Wrangler rebuilds the app and deploys the static output, account API, and D1 binding. For a fork, create its own D1 database and update the binding and `APP_ORIGIN` in `wrangler.jsonc`. The passkey relying party is derived from that origin.
 
-If you used Module at another URL, export each custom exam there and import it at the Workers URL. Attempt and result history stays in the browser storage for the original URL.
+To test account features locally, run `npx wrangler d1 migrations apply DB --local` and `npx wrangler dev --ip localhost --port 8787 --var APP_ORIGIN:http://localhost:8787`, then open `http://localhost:8787`. Export custom exams as JSON to move them between unrelated deployments.
 
 ## Import and customize
 

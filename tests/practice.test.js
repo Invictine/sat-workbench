@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EXAMPLE_EXAM, parseImport, validateExam } from '../data.js';
 import { MATH_QUESTIONS } from '../math-bank.js';
 import { RW_QUESTIONS } from '../rw-bank.js';
-import { SAT_FORMAT, dueItems, filterPool, importHistory, nextPracticeItem, practiceItem, questionPool, recordAnswer, skillStats, studyDay, studyState, timedExam } from '../practice.js';
+import { SAT_FORMAT, dueItems, filterPool, importHistory, nextPracticeItem, normalizeFilters, practiceItem, questionPool, recordAnswer, skillStats, studyDay, studyState, timedExam, topicKey } from '../practice.js';
 
 const now = new Date(2026, 10, 30, 13).getTime();
 const minute = 60_000;
@@ -31,6 +31,32 @@ test('difficulty is retained through CSV import and older questions can be filte
   assert.equal(filterPool(pool, { section: 'math', skill: 'Algebra', difficulty: 'hard' }).length, 1);
   assert.equal(filterPool(pool, { section: 'math', skill: 'Algebra', difficulty: 'unrated' }).length, 1);
   assert.throws(() => validateExam({ modules: [{ section: 'math', questions: [{ prompt: 'What is x?', answer: '2', difficulty: 'expert' }] }] }), /difficulty/);
+});
+
+test('topic filters select multiple section-scoped topics with OR semantics', () => {
+  const items = [
+    practiceItem({ prompt: 'rw one', answer: 'a', skill: 'Algebra', difficulty: 'easy' }, 'rw'),
+    practiceItem({ prompt: 'rw two', answer: 'a', skill: 'Craft and Structure', difficulty: 'hard' }, 'rw'),
+    practiceItem({ prompt: 'math one', answer: 'a', skill: 'Algebra', difficulty: 'easy' }, 'math'),
+  ];
+  const filters = { section: '', topics: [topicKey('rw', 'Algebra'), topicKey('math', 'Algebra')], difficulty: '' };
+  assert.equal(filterPool(items, filters).length, 2);
+  assert.deepEqual(filterPool(items, { ...filters, section: 'math' }), [items[2]]);
+  assert.deepEqual(filterPool(items, { ...filters, difficulty: 'hard' }), []);
+  assert.deepEqual(filterPool(items, { section: '', topics: [], difficulty: '' }), items);
+  assert.deepEqual(filterPool(items, { section: 'math', topics: [topicKey('rw', 'Craft and Structure')] }), [items[2]]);
+  assert.equal(filterPool(items, { section: '', difficulty: '' }).length, items.length);
+  assert.notEqual(topicKey('rw', 'Algebra'), topicKey('math', 'Algebra'));
+});
+
+test('legacy skill filters normalize and continue to match imported topic labels', () => {
+  const rw = practiceItem({ prompt: 'rw', answer: 'a', skill: 'Algebra' }, 'rw');
+  const math = practiceItem({ prompt: 'math', answer: 'a', skill: 'Algebra' }, 'math');
+  assert.deepEqual(normalizeFilters({ section: 'rw', skill: 'Algebra' }), {
+    section: 'rw', topics: [topicKey('rw', 'Algebra')], difficulty: '',
+  });
+  assert.deepEqual(filterPool([rw, math], { skill: 'Algebra' }), [rw, math]);
+  assert.deepEqual(filterPool([rw, math], { section: 'math', skill: 'Algebra' }), [math]);
 });
 
 test('missed questions take priority once due and successful reviews space out', () => {

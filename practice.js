@@ -110,9 +110,27 @@ export function importHistory(study, history) {
   return true;
 }
 
-export function filterPool(items, { section, skill, difficulty } = {}) {
-  return items.filter(item => (!section || item.section === section) && (!skill || item.skill === skill)
-    && (!difficulty || (item.question.difficulty || 'unrated') === difficulty));
+export function topicKey(section, skill) {
+  return JSON.stringify([section, skill]);
+}
+
+export function normalizeFilters(filters = {}) {
+  const { section: requestedSection, difficulty = '', topics: requestedTopics, skill } = filters ?? {};
+  const section = Object.hasOwn(SAT_FORMAT, requestedSection) ? requestedSection : '';
+  const topics = Array.isArray(requestedTopics) ? [...new Set(requestedTopics)] : skill ? [topicKey(section || '*', skill)] : [];
+  return { section, topics, difficulty };
+}
+
+export function filterPool(items, filters = {}) {
+  const { section, topics, difficulty } = normalizeFilters(filters);
+  const selected = new Set(topics);
+  const hasTopicFilter = topics.some(key => typeof key === 'string' && (!section || key.startsWith(`["${section}",`) || key.startsWith('["*",')));
+  return items.filter(item => {
+    if (section && item.section !== section) return false;
+    if (hasTopicFilter && !selected.has(topicKey(item.section, item.skill))
+      && !selected.has(topicKey('*', item.skill))) return false;
+    return !difficulty || (item.question.difficulty || 'unrated') === difficulty;
+  });
 }
 
 export function dueItems(items, records, now = Date.now()) {
