@@ -7,7 +7,9 @@ function asError(message, { code, status } = {}) {
   return error;
 }
 
-export async function requestApi(path, { method = 'GET', body, accountId } = {}) {
+export async function requestApi(path, { method = 'GET', body, accountId, getToken } = {}) {
+  const token = getToken ? await getToken() : null;
+  if (getToken && !token) throw asError('Sign in again to sync your progress.', { code: 'session_expired', status: 401 });
   let response;
   try {
     response = await fetch(path, {
@@ -18,6 +20,7 @@ export async function requestApi(path, { method = 'GET', body, accountId } = {})
       headers: {
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         ...(accountId ? { 'X-Module-Account': accountId } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -41,7 +44,7 @@ export async function requestApi(path, { method = 'GET', body, accountId } = {})
   return data;
 }
 
-export function createAccountSync({ userId, remote, onChange = () => {} }) {
+export function createAccountSync({ userId, remote, getToken, onChange = () => {} }) {
   if (!userId) throw new TypeError('createAccountSync requires a userId');
   const storageKey = PENDING_PREFIX + userId;
   let currentRemote = normalizeRemote(remote);
@@ -101,7 +104,7 @@ export function createAccountSync({ userId, remote, onChange = () => {} }) {
   }
 
   async function fetchRemote() {
-    const latest = normalizeRemote(await requestApi('/api/profile', { accountId: userId }));
+    const latest = normalizeRemote(await requestApi('/api/profile', { accountId: userId, getToken }));
     currentRemote = latest;
     return latest;
   }
@@ -131,6 +134,7 @@ export function createAccountSync({ userId, remote, onChange = () => {} }) {
         method: 'PUT',
         body: { snapshot: sending.snapshot, revision: sending.revision },
         accountId: userId,
+        getToken,
       });
       return acceptWrite(sending, result.revision);
     } catch (error) {

@@ -131,6 +131,52 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .review-content .question-image { max-height: 300px; margin-left: 0; }
 .review-content .prompt { margin-top: 14px; }
 
+/* Test builder: a quiet, paper-like workspace with a clear editing hierarchy. */
+.page:has(.builder-grid) { padding-top: 34px; }
+.page:has(.builder-grid) > .section-head { align-items: center; margin-bottom: 20px; }
+.page:has(.builder-grid) > .section-head h1 { margin: 4px 0 0; font-family: Georgia, "Times New Roman", serif; font-size: clamp(30px, 4vw, 42px); line-height: 1.08; font-weight: 500; letter-spacing: -.04em; }
+.page:has(.builder-grid) .panel { box-shadow: 0 2px 8px rgb(20 45 74 / 3%); }
+.page:has(.builder-grid) > .panel.fields { grid-template-columns: minmax(0, 1fr) 210px; gap: 15px; margin-bottom: 18px; padding: 16px; background: #f5f8fc; }
+.builder-grid { grid-template-columns: 225px minmax(0, 1fr); gap: 16px; }
+.builder-side { position: sticky; top: 16px; padding: 17px 13px; }
+.builder-side h2 { margin: 0 6px 12px; font-size: 15px; letter-spacing: -.02em; }
+.module-tab { min-height: 49px; align-items: center; border: 1px solid transparent; font-size: 12px; }
+.module-tab[aria-pressed="true"] { color: var(--blue-deep); border-color: #d3e2fa; background: #edf4ff; }
+.module-tab span { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.builder-main { padding: 20px; }
+.builder-main > .section-head { align-items: center; margin-bottom: 16px; }
+.builder-main > .section-head h2, .builder-main > .section-head h3 { margin: 0; }
+.builder-main > .section-head h2 { font-family: Georgia, "Times New Roman", serif; font-size: 24px; font-weight: 500; letter-spacing: -.03em; }
+.builder-main > .section-head h3 { font-size: 16px; }
+.builder-main > .fields { grid-template-columns: minmax(0, 1fr) 180px; align-items: start; }
+.builder-main > .section-head:has(h3) { margin: 23px 0 10px; padding-top: 19px; border-top: 1px solid var(--line); }
+.question-grid { grid-template-columns: repeat(auto-fill, minmax(39px, 1fr)); gap: 8px; margin: 0 0 16px; }
+.question-tile { height: 38px; border-radius: 8px; }
+.question-editor { padding: 19px; background: #f8fafc; box-shadow: none; }
+.question-editor > .section-head { margin-bottom: 15px; }
+.question-editor .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.question-editor .field { background: white; }
+.question-editor .field input, .question-editor .field textarea, .question-editor .field select { min-width: 0; }
+.page:has(.builder-grid) .btn:disabled { color: #8996a4; background: #f2f4f7; opacity: 1; cursor: not-allowed; transform: none; }
+@media (max-width: 760px) {
+  .page:has(.builder-grid) { padding-top: 22px; }
+  .builder-side { position: static; }
+  .builder-side > button[data-action="module-edit"] { display: inline-flex; width: calc(50% - 5px); vertical-align: top; }
+  .builder-side > button[data-action="add-module"] { margin-top: 8px; }
+  .builder-main { padding: 15px; }
+  .question-editor { padding: 14px; }
+}
+@media (max-width: 480px) {
+  .page:has(.builder-grid) > .section-head { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .page:has(.builder-grid) > .panel.fields { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .builder-grid { gap: 12px; }
+  .builder-main > .fields, .question-editor .fields { grid-template-columns: minmax(0, 1fr); }
+  .builder-main > .section-head, .question-editor > .section-head { align-items: flex-start; }
+  .builder-main > .section-head .actions, .question-editor > .section-head .actions { gap: 4px; margin-top: 0; }
+  .builder-main > .section-head .btn, .question-editor > .section-head .btn { min-height: 32px; padding-inline: 8px; }
+  .module-tab { padding: 10px 8px; }
+}
+
 dialog.modal { width: min(480px, calc(100% - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 15px; color: var(--ink); box-shadow: 0 26px 80px rgb(15 36 60 / 24%); }
 dialog.modal::backdrop { background: rgb(17 39 63 / 48%); backdrop-filter: blur(3px); }
 dialog.modal > * { padding: 23px; }

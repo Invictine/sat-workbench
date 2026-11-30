@@ -5,8 +5,10 @@ import { MATH_QUESTIONS } from './math-bank.js';
 import { RW_QUESTIONS } from './rw-bank.js';
 import { dueItems, filterPool, importHistory, nextPracticeItem, normalizeFilters, questionPool, recordAnswer, recordModule, studyDay, studyState, timedExam, topicKey } from './practice.js';
 import { createPracticeViews } from './practice-ui.js';
+import { revealBuilderError } from './builder-ui.js';
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { createAccountSync, requestApi } from './account-sync.js';
+import { loadClerk } from './clerk-client.js';
 
 const app = document.querySelector('#app');
 const announcements = document.querySelector('#announcements');
@@ -21,6 +23,10 @@ let account = null;
 let accountSync = null;
 let authAvailable = false;
 let authBusy = false;
+let publishableKey;
+let clerk;
+let clerkSessionChanged = false;
+let accountRequest = 0;
 let transferableGuest;
 const builtIn = { rw: RW_QUESTIONS, math: MATH_QUESTIONS };
 const starterBank = { modules: Object.entries(builtIn).map(([section, questions]) => ({ section, questions })) };
@@ -92,7 +98,7 @@ function home() {
   const results = history.map((item, index) => `<article class="library-card">${icon('exam')}<h3>${escape(item.exam.title)}</h3>
     <p>${escape(new Date(item.finished).toLocaleDateString())}</p>
     <div class="actions">${button('View results', 'result', 'secondary small', `data-index="${index}"`)}</div></article>`).join('');
-  return libraryFrame(`${studyViews.overview(study, dueItems(studyPool(), study.records).length)}<section class="library-section"><div class="library-heading"><h2>Your Tests</h2>${button('New exam', 'new', 'secondary small')}</div>
+  return libraryFrame(`${studyViews.overview(study, dueItems(studyPool(), study.records).length)}<section class="library-section"><div class="library-heading"><h2>Your Tests</h2>${button('Create test', 'new', 'secondary small')}</div>
     <div class="library-cards">
     ${attempt ? `<article class="library-card library-resume">${icon('stopwatch')}<h3>${escape(attempt.exam.title)}</h3>
       <p>In progress · Module ${attempt.module + 1} of ${attempt.exam.modules.length}</p><div class="actions">${button('Resume exam', 'resume', 'primary small')}</div></article>` : ''}
@@ -187,10 +193,10 @@ function builder() {
   const module = activeModule();
   const question = activeQuestion();
   const isMC = question.choices.length > 0;
-  return shell(`<div class="section-head"><div><p class="eyebrow">EXAM BUILDER</p><h1>${editId ? 'Edit exam' : 'Build an exam'}</h1></div>
-    <div class="actions">${button('Cancel', 'cancel-edit', 'ghost small')}${button('Save exam', 'save', 'primary')}</div></div>
-    <div class="panel fields">${input('Exam title', 'title', draft.title, 'required maxlength="160"')}${input('Section break (minutes)', 'breakMinutes', draft.breakMinutes, 'type="number" min="0" max="60" step="any"')}</div>
-    <p id="builder-error" class="notice error" role="alert" hidden></p>
+  return shell(`<div class="section-head"><h1>${editId ? 'Edit test' : 'Create a test'}</h1>
+    <div class="actions">${button('Cancel', 'cancel-edit', 'ghost small')}${button('Save test', 'save', 'primary')}</div></div>
+    <div class="panel fields">${input('Test title', 'title', draft.title, 'required maxlength="160"')}${input('Section break (minutes)', 'breakMinutes', draft.breakMinutes, 'type="number" min="0" max="60" step="any"')}</div>
+    <p id="builder-error" class="notice error" role="alert" tabindex="-1" hidden></p>
     <div class="builder-grid"><aside class="panel builder-side" aria-label="Modules"><h2>Modules</h2>
       ${draft.modules.map((m, i) => button(`<strong>${i + 1}. ${sectionName[m.section]}</strong><span>${m.questions.length} questions</span>`, 'module-edit', `module-tab ${i === editingModule ? 'selected' : ''}`, `data-index="${i}" aria-pressed="${i === editingModule}"`)).join('')}
       ${button('+ Add module', 'add-module', 'secondary small')}</aside>
@@ -206,13 +212,13 @@ function builder() {
       ${button('↑', 'move-question', 'ghost small', `aria-label="Move question up" data-dir="-1" ${editingQuestion === 0 ? 'disabled' : ''}`)}
       ${button('↓', 'move-question', 'ghost small', `aria-label="Move question down" data-dir="1" ${editingQuestion === module.questions.length - 1 ? 'disabled' : ''}`)}
       ${button('Remove', 'remove-question', 'ghost small', module.questions.length === 1 ? 'disabled' : '')}</div></div>
-      ${textarea('Passage or context (optional)', 'passage', question.passage, 3)}
-      ${input('Image URL or image data URI (optional)', 'image', question.image)}
-      ${input('Image description (optional)', 'imageAlt', question.imageAlt)}
       ${textarea('Question prompt', 'prompt', question.prompt, 2)}
       <label class="field">Response type<select data-field="type"><option value="mc">Multiple choice</option><option value="numeric" ${isMC ? '' : 'selected'}>Numeric response</option></select></label>
       ${isMC ? `<div class="fields editor-options">${letters.map((letter, i) => input('Choice ' + letter, 'choice' + i, question.choices[i])).join('')}</div>
       <label class="field">Correct choice<select data-field="answer"><option value="">Select an answer</option>${letters.map(l => `<option ${question.answer === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : input('Correct answer (decimal or fraction)', 'answer', question.answer)}
+      ${textarea('Passage or context (optional)', 'passage', question.passage, 3)}
+      ${input('Image URL or image data URI (optional)', 'image', question.image)}
+      ${input('Image description (optional)', 'imageAlt', question.imageAlt)}
       <div class="fields">${input('Skill (optional)', 'skill', question.skill)}<label class="field">Difficulty<select data-field="difficulty"><option value="">Unrated</option>${DIFFICULTIES.map(level => `<option value="${level}" ${question.difficulty === level ? 'selected' : ''}>${level[0].toUpperCase() + level.slice(1)}</option>`).join('')}</select></label></div>
       ${textarea('Answer explanation (optional)', 'explanation', question.explanation, 2)}</div></section></div>
       ${editId ? `<div class="import-strip"><p>Export the last saved version as an importable JSON file.</p><div class="actions">${button('Export JSON ↓', 'export', 'secondary small')}${button('Delete exam', 'delete', 'ghost small')}</div></div>` : ''}`);
@@ -263,12 +269,17 @@ function accountDialog() {
   const close = button('Close', 'close', 'ghost small');
   if (!account) {
     const passkeys = browserSupportsWebAuthn();
-    dialog(`<div class="section-head"><h2>Sign in to Module</h2>${close}</div>
-      <p>${passkeys ? 'Use a passkey from your device or password manager to sync your exams and progress.' : 'This browser does not support passkeys. You can still practice as a guest.'}</p>
-      ${passkeys ? `<div class="actions account-actions">${button('Sign in with a passkey', 'account-login', 'primary')}</div>
+    const clerkActions = publishableKey ? `<div class="actions account-actions">${button('Continue with Clerk', 'clerk-login', 'primary')}</div>` : '';
+    const legacy = passkeys ? publishableKey
+      ? `<details class="account-register"><summary>Already have a Module passkey?</summary><div class="actions">${button('Use existing passkey', 'account-login', 'secondary')}</div></details>`
+      : `<div class="actions account-actions">${button('Sign in with a passkey', 'account-login', 'primary')}</div>
       <form data-account-form="register" class="account-register"><h3>New to Module?</h3>
         <label class="field" for="account-name">Display name<input id="account-name" name="name" maxlength="60" autocomplete="nickname" required></label>
-        <button type="submit" class="btn secondary">Create account with a passkey</button></form>` : ''}
+        <button type="submit" class="btn secondary">Create account with a passkey</button></form>`
+      : '';
+    dialog(`<div class="section-head"><h2>Sign in to Module</h2>${close}</div>
+      <p>${publishableKey || passkeys ? 'Sync your tests and practice progress across devices.' : 'This browser does not support passkeys. You can still practice as a guest.'}</p>
+      ${clerkActions}${legacy}
       <p data-account-error class="notice error" role="alert" hidden></p>`, 'Sign in to Module');
     return;
   }
@@ -278,17 +289,19 @@ function accountDialog() {
     <div class="actions account-actions">${button('Retry sync', 'account-retry', 'secondary', 'data-sync-visible="pending large" hidden')}
     ${button('Keep this device’s progress', 'account-keep', 'primary', 'data-sync-visible="conflict" hidden')}
     ${button('Use account progress', 'account-remote', 'secondary', 'data-sync-visible="conflict" hidden')}
-    ${button('Sign in again', 'account-login', 'primary', 'data-sync-visible="expired" hidden')}
+    ${button('Sign in again', account.clerk ? 'clerk-login' : 'account-login', 'primary', 'data-sync-visible="expired" hidden')}
     ${button('Sign out', 'account-logout', 'ghost')}</div>`, 'Your account');
   updateSyncStatus();
 }
 
-async function openAccount(user, offerImport = false) {
+async function openAccount(user, offerImport = false, getToken) {
+  const request = ++accountRequest;
   const guest = load();
-  const remote = await requestApi('/api/profile', { accountId: user.id });
+  const remote = await requestApi('/api/profile', { accountId: user.id, getToken });
+  if (request !== accountRequest) return;
   accountSync?.dispose();
   account = user;
-  accountSync = createAccountSync({ userId: user.id, remote, onChange: updateSyncStatus });
+  accountSync = createAccountSync({ userId: user.id, remote, getToken, onChange: updateSyncStatus });
   const snapshot = accountSync.getSnapshot();
   transferableGuest = !snapshot && hasGuestProgress(guest) ? guest : undefined;
   useSnapshot(snapshot ?? {});
@@ -297,6 +310,7 @@ async function openAccount(user, offerImport = false) {
 }
 
 function openGuest() {
+  accountRequest++;
   accountSync?.dispose();
   accountSync = account = null;
   transferableGuest = undefined;
@@ -307,10 +321,65 @@ function announceAccountChange() {
   try { localStorage.setItem(accountChangeKey, makeId()); } catch { /* Session still applies to this tab. */ }
 }
 
+async function restoreClerkAccount(offerImport = false) {
+  const user = clerk?.user;
+  const session = clerk?.session;
+  if (!user || !session || !clerk.isSignedIn) {
+    if (account?.clerk) openGuest();
+    return false;
+  }
+  const id = `clerk:${user.id}`;
+  if (account?.id === id) return true;
+  if (account) openGuest();
+  const getToken = async () => {
+    const current = clerk.session;
+    if (!current || clerk.user?.id !== user.id) return null;
+    const token = await current.getToken();
+    return clerk.session?.id === current.id && clerk.user?.id === user.id ? token : null;
+  };
+  await openAccount({ id, name: user.fullName || user.primaryEmailAddress?.emailAddress || 'Module member', clerk: true }, offerImport, getToken);
+  if (account?.id === id) {
+    clerk.closeSignIn();
+    clerk.closeSignUp();
+  }
+  return true;
+}
+
+async function connectClerk() {
+  if (clerk) return clerk;
+  const loaded = await loadClerk(publishableKey);
+  if (clerk) return clerk;
+  clerk = loaded;
+  let observedSession = clerk.session?.id;
+  clerk.addListener(({ session }) => {
+    if (observedSession === session?.id) return;
+    observedSession = session?.id;
+    accountRequest++;
+    clerkSessionChanged = true;
+    if (!authBusy) applyClerkSessionChange();
+  }, { skipInitialEmit: true });
+  return clerk;
+}
+
+function applyClerkSessionChange() {
+  if (!clerkSessionChanged) return;
+  clerkSessionChanged = false;
+  void restoreClerkAccount(true).catch(() => announce('Sign-in could not open your account. Try again.'));
+}
+
 async function reopenSession() {
-  if (authBusy || !/^https?:$/.test(location.protocol)) return;
-  const { user } = await requestApi('/api/auth/session');
+  if (authBusy || account?.clerk || !/^https?:$/.test(location.protocol)) return;
+  const { user, clerkPublishableKey } = await requestApi('/api/auth/session');
   authAvailable = true;
+  publishableKey = clerkPublishableKey;
+  if (publishableKey) {
+    try {
+      await connectClerk();
+      if (await restoreClerkAccount()) return;
+    } catch {
+      if (clerk?.isSignedIn) return;
+    }
+  }
   if (user && user.id !== account?.id) await openAccount(user);
   else if (!user && account) openGuest();
 }
@@ -334,6 +403,7 @@ async function runAccountAction(modal, action) {
     authBusy = false;
     buttons.forEach(control => { control.disabled = false; });
     updateSyncStatus();
+    applyClerkSessionChange();
   }
 }
 
@@ -720,9 +790,7 @@ function storeDraft() {
     show('home');
     announce('Exam saved.');
   } catch (err) {
-    error.hidden = false;
-    error.textContent = err.message;
-    error.scrollIntoView({ block: 'nearest' });
+    revealBuilderError(error, err.message);
   }
 }
 const getExam = id => exams.find(exam => exam.id === id) ?? (id === EXAMPLE_EXAM.id ? EXAMPLE_EXAM : null);
@@ -809,6 +877,17 @@ app.addEventListener('click', event => {
     case 'study-review': startDrill('review'); break;
     case 'study-next': nextDrill(); break;
     case 'account': accountDialog(); break;
+    case 'clerk-login': void runAccountAction(modal, async () => {
+      await connectClerk();
+      if (await restoreClerkAccount(true)) {
+        if (accountSync?.status() === 'expired' && !await accountSync.flush()) {
+          throw new Error('Sign out and back in to reconnect your account.');
+        }
+        return;
+      }
+      modal.close();
+      clerk.openSignIn();
+    }); break;
     case 'account-login': void runAccountAction(modal, () => authenticate('login')); break;
     case 'account-import': {
       if (!transferableGuest) break;
@@ -820,7 +899,8 @@ app.addEventListener('click', event => {
     case 'account-logout': void runAccountAction(modal, async () => {
       await accountSync.flush();
       if (!accountSync.canLeave()) throw new Error('Your unsynced changes could not be saved on this device. Sync before signing out.');
-      await requestApi('/api/auth/logout', { method: 'POST', accountId: account.id });
+      if (account.clerk) await clerk.signOut();
+      else await requestApi('/api/auth/logout', { method: 'POST', accountId: account.id });
       openGuest();
       announceAccountChange();
       announce('Signed out.');

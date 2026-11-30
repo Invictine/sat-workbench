@@ -142,7 +142,6 @@ async function finishLogin(request, db, rp) {
 
 export async function handleAuth(request, env, path, rp) {
   const db = env.DB;
-  if (path === '/api/auth/session' && request.method === 'GET') return json({ user: await getUser(request, db) });
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   if (path === '/api/auth/logout') {
     const token = tokenFrom(request, SESSION_COOKIE);

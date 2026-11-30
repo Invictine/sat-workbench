@@ -8,7 +8,7 @@ Standardized exam preparation requires realistic simulation paired with immediat
 
 ## Take or build an exam
 
-Open the sample exam to try the testing interface. To make your own, choose **Import questions**, load a CSV or JSON question set, and set module timing in the editor. Export the exam as JSON to reuse it elsewhere. Module is independent practice software.
+Open the sample exam to try the testing interface. Choose **Create test** to write your own questions, or **Import questions** to load a CSV or JSON question set. Set module timing in the editor and export the test as JSON to reuse it elsewhere.
 
 The workbench uses fixed, author-defined modules and reports raw results. Its testing layout is inspired by Bluebook; it is independent practice software and does not provide official SAT scoring.
 
@@ -21,7 +21,7 @@ The workbench uses fixed, author-defined modules and reports raw results. Its te
 
 ## Sign in and sync
 
-The hosted Workbench supports passkey sign-in. Use a passkey from your device, a synced password manager, or a security key with passkey support. Your account syncs custom exams, in-progress attempts, goals, filters, and review history. Account access depends on access to your passkey.
+When Clerk is configured, open **Sign in** to create or access a Clerk account. Module syncs your custom tests, in-progress attempts, goals, filters, and review history to that account. If you already have a Module passkey, use **Already have a Module passkey?** to open your existing account and progress.
 
 Guest practice stays in your browser. When you open an empty account, you can copy that browser’s guest progress into it. If another device saves while you have pending changes, open **Account** to choose which progress to keep.
 
@@ -41,7 +41,9 @@ Open `dist/index.html` in a browser. The build is a standalone file. Question da
 
 Run `npm ci`, `npx wrangler d1 migrations apply DB --remote`, and `npx wrangler deploy` from the project directory with an authenticated Cloudflare account. Wrangler rebuilds the app and deploys the static output, account API, and D1 binding. For a fork, create its own D1 database and update the binding and `APP_ORIGIN` in `wrangler.jsonc`. The passkey relying party is derived from that origin.
 
-To test account features locally, run `npx wrangler d1 migrations apply DB --local` and `npx wrangler dev --ip localhost --port 8787 --var APP_ORIGIN:http://localhost:8787`, then open `http://localhost:8787`. Export custom exams as JSON to move them between unrelated deployments.
+For local Clerk sign-in, put the development instance's `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in `.env.local`. Run `npx wrangler d1 migrations apply DB --local` and `npx wrangler dev --ip localhost --port 8787 --var APP_ORIGIN:http://localhost:8787`, then open `http://localhost:8787`.
+
+For a public Clerk deployment, [set up a Clerk production instance](https://clerk.com/docs/guides/development/deployment/production) on your verified domain. Configure the Worker route and `APP_ORIGIN` for that exact origin. Set the production `CLERK_PUBLISHABLE_KEY` as a Worker variable and store `CLERK_SECRET_KEY` as a Worker secret. Keep the existing origin accessible for legacy passkeys and for exporting browser-local tests if you change domains. Deployments without both Clerk keys continue to offer standalone passkey sign-in.
 
 ## Import and customize
 
