@@ -1,6 +1,10 @@
-import { EXAMPLE_EXAM, gradeAnswer, parseImport, templateCsv, validateExam } from './data.js';
+import { DIFFICULTIES, EXAMPLE_EXAM, gradeAnswer, parseImport, templateCsv, validateExam } from './data.js';
 import { openMathTool, resetMathTools } from './calculator.js';
 import { icon, numericDirections } from './exam-ui.js';
+import { MATH_QUESTIONS } from './math-bank.js';
+import { RW_QUESTIONS } from './rw-bank.js';
+import { dueItems, filterPool, importHistory, nextPracticeItem, questionPool, recordAnswer, recordModule, studyDay, studyState, timedExam } from './practice.js';
+import { createPracticeViews } from './practice-ui.js';
 
 const app = document.querySelector('#app');
 const announcements = document.querySelector('#announcements');
@@ -9,6 +13,13 @@ const saved = load();
 let exams = saved.exams ?? [];
 let attempt = saved.attempt ?? null;
 let history = saved.history ?? [];
+const study = studyState(saved.study);
+const builtIn = { rw: RW_QUESTIONS, math: MATH_QUESTIONS };
+const starterBank = { modules: Object.entries(builtIn).map(([section, questions]) => ({ section, questions })) };
+let poolCache;
+let studyFilters = study.filters;
+let drillMode = 'free';
+let replacementExam;
 let view = 'home';
 let draft;
 let editId;
@@ -33,7 +44,7 @@ function load() {
   catch { return {}; }
 }
 function save() {
-  try { localStorage.setItem(storageKey, JSON.stringify({ exams, attempt, history })); }
+  try { localStorage.setItem(storageKey, JSON.stringify({ exams, attempt, history, study })); }
   catch { storageWarning = 'Browser storage is unavailable or full. Keep this tab open and export any exams you want to keep.'; }
 }
 function escape(value) {
@@ -44,16 +55,16 @@ const duration = exam => exam.modules.reduce((sum, m) => sum + m.minutes, 0);
 const brand = '<span class="brand-mark" aria-hidden="true">▤</span><span class="brand-name">Module<span class="brand-period">.</span></span>';
 const button = (label, action, cls = 'secondary', extra = '') =>
   `<button type="button" class="btn ${cls}" data-action="${action}" ${extra}>${label}</button>`;
+const studyViews = createPracticeViews({ button, escape, imageMarkup, icon });
 const shell = content => `<header class="shell-header"><div class="shell-inner">
   <button type="button" class="brand" data-action="home" aria-label="Module home">${brand}</button>
   <nav class="shell-nav" aria-label="Main navigation">${button('Exam library', 'home', 'ghost small')}${button('Import questions', 'import', 'secondary small')}</nav>
   </div></header><main class="page" id="main-content">${storageWarning ? `<p class="notice">${escape(storageWarning)}</p>` : ''}${content}</main>
   <footer class="site-footer"><span>Module · Independent SAT practice</span><span>Exams and results saved in this browser</span></footer>`;
 
-function libraryFrame(content, welcome = '') {
+function libraryFrame(content) {
   return `<div class="library-shell"><header class="library-header"><button type="button" class="brand" data-action="home" aria-label="Module home">${brand}</button>
-    <nav class="library-header-actions" aria-label="Exam library">${button('Import questions', 'import', 'ghost small')}</nav></header>
-    ${welcome ? `<div class="library-welcome"><h1>${welcome}</h1></div>` : ''}
+    <nav class="library-header-actions" aria-label="Practice navigation">${button('Practice', 'home', 'ghost small', view === 'home' ? 'aria-current="page"' : '')}${button('Progress', 'progress', 'ghost small', view === 'progress' ? 'aria-current="page"' : '')}${button('Import questions', 'import', 'ghost small')}</nav></header>
     <main class="library-main" id="main-content">${storageWarning ? `<p class="notice">${escape(storageWarning)}</p>` : ''}${content}</main>
     <footer class="library-footer">Module · Independent SAT practice</footer></div>`;
 }
@@ -66,7 +77,7 @@ function home() {
   const results = history.map((item, index) => `<article class="library-card">${icon('exam')}<h3>${escape(item.exam.title)}</h3>
     <p>${escape(new Date(item.finished).toLocaleDateString())}</p>
     <div class="actions">${button('View results', 'result', 'secondary small', `data-index="${index}"`)}</div></article>`).join('');
-  return libraryFrame(`<section class="library-section"><div class="library-heading"><h2>Your Tests</h2>${button('New exam', 'new', 'secondary small')}</div>
+  return libraryFrame(`${studyViews.overview(study, dueItems(studyPool(), study.records).length)}<section class="library-section"><div class="library-heading"><h2>Your Tests</h2>${button('New exam', 'new', 'secondary small')}</div>
     <div class="library-cards">
     ${attempt ? `<article class="library-card library-resume">${icon('stopwatch')}<h3>${escape(attempt.exam.title)}</h3>
       <p>In progress · Module ${attempt.module + 1} of ${attempt.exam.modules.length}</p><div class="actions">${button('Resume exam', 'resume', 'primary small')}</div></article>` : ''}
@@ -78,8 +89,51 @@ function home() {
       <article class="library-card">${icon('upload')}<h3>Import Questions</h3><p>Upload or paste a CSV or JSON question bank.</p>
       <div class="actions">${button('Import', 'import', 'secondary small', 'aria-label="Import questions"')}${button('CSV template', 'template', 'ghost small')}</div></article>
     </div></section>
-    ${history.length ? `<section class="library-section"><div class="library-heading"><h2>Past Practice</h2></div><div class="library-cards">${results}</div></section>` : ''}`,
-    'Welcome! Take a practice test and get ready for test day.');
+    ${history.length ? `<section class="library-section"><div class="library-heading"><h2>Past Practice</h2></div><div class="library-cards">${results}</div></section>` : ''}`);
+}
+
+function studyPool() {
+  if (poolCache?.exams !== exams || poolCache.history !== history) {
+    poolCache = { exams, history, items: questionPool([starterBank, ...exams, ...history.map(item => item.exam)]) };
+  }
+  return poolCache.items;
+}
+
+function updateStudyOverview() {
+  if (view !== 'home') return;
+  const done = study.days[studyDay()] ?? 0;
+  const due = dueItems(studyPool(), study.records).length;
+  app.querySelector('[data-today-count]').textContent = done;
+  app.querySelector('.goal-card progress').value = Math.min(done, study.goal);
+  app.querySelector('[data-due-count]').textContent = due;
+  app.querySelector('[data-action="study-review"]').disabled = !due && !study.reviewSession?.item;
+}
+
+const sessionKey = () => drillMode === 'review' ? 'reviewSession' : 'session';
+const drillSession = () => study[sessionKey()];
+const drillPool = () => drillMode === 'review' ? studyPool() : filterPool(studyPool(), study.filters);
+
+function nextDrill() {
+  const session = drillSession();
+  if (!session) return;
+  const previous = session.item;
+  if (previous) session.recent = [...session.recent, previous.key].slice(-3);
+  session.item = nextPracticeItem(drillPool(), study.records, session.recent, drillMode === 'review');
+  if (previous?.section !== session.item?.section) resetMathTools();
+  session.checked = false;
+  session.response = '';
+  if (!session.item) study[sessionKey()] = null;
+  save();
+  show('drill');
+  app.querySelector('#drill-prompt')?.focus();
+}
+
+function startDrill(mode, filters = {}) {
+  drillMode = mode;
+  if (mode === 'free') study.filters = filters;
+  if (mode === 'review' && drillSession()?.item) { show('drill'); return; }
+  study[sessionKey()] = { mode, item: null, recent: [], checked: false, response: '', answered: 0 };
+  nextDrill();
 }
 
 
@@ -127,7 +181,8 @@ function builder() {
       <label class="field">Response type<select data-field="type"><option value="mc">Multiple choice</option><option value="numeric" ${isMC ? '' : 'selected'}>Numeric response</option></select></label>
       ${isMC ? `<div class="fields editor-options">${letters.map((letter, i) => input('Choice ' + letter, 'choice' + i, question.choices[i])).join('')}</div>
       <label class="field">Correct choice<select data-field="answer"><option value="">Select an answer</option>${letters.map(l => `<option ${question.answer === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : input('Correct answer (decimal or fraction)', 'answer', question.answer)}
-      <div class="fields">${input('Skill (optional)', 'skill', question.skill)}${textarea('Answer explanation (optional)', 'explanation', question.explanation, 2)}</div></div></section></div>
+      <div class="fields">${input('Skill (optional)', 'skill', question.skill)}<label class="field">Difficulty<select data-field="difficulty"><option value="">Unrated</option>${DIFFICULTIES.map(level => `<option value="${level}" ${question.difficulty === level ? 'selected' : ''}>${level[0].toUpperCase() + level.slice(1)}</option>`).join('')}</select></label></div>
+      ${textarea('Answer explanation (optional)', 'explanation', question.explanation, 2)}</div></section></div>
       ${editId ? `<div class="import-strip"><p>Export the last saved version as an importable JSON file.</p><div class="actions">${button('Export JSON ↓', 'export', 'secondary small')}${button('Delete exam', 'delete', 'ghost small')}</div></div>` : ''}`);
 }
 
@@ -189,13 +244,15 @@ function confirmAction(title, message, action, label) {
 
 function startExam(exam) {
   if (attempt) {
+    replacementExam = exam;
     dialog(`<h2>Another exam is in progress</h2><p>Resume ${escape(attempt.exam.title)} or discard it before starting a new attempt.</p>
-      <div class="actions">${button('Resume current exam', 'resume', 'secondary')}${button('Discard and start new', 'replace-attempt', 'primary', `data-id="${escape(exam.id)}"`)}</div>`, 'Exam in progress');
+      <div class="actions">${button('Resume current exam', 'resume', 'secondary')}${button('Discard and start new', 'replace-attempt', 'primary')}</div>`, 'Exam in progress');
     return;
   }
   beginAttempt(exam);
 }
 function beginAttempt(exam) {
+  replacementExam = undefined;
   attempt = {
     exam: structuredClone(exam), phase: 'ready', module: 0, question: 0, deadline: 0,
     responses: exam.modules.map(() => ({})), flags: exam.modules.map(() => ({})),
@@ -221,9 +278,10 @@ const crossed = () => attempt.crossed[attempt.module];
 const hasResponse = i => Boolean(String(responses()[i] ?? '').trim());
 
 function resumeAttempt() {
-  if (!attempt) return;
+  if (!attempt) { show('home'); return; }
+  resetModuleTools();
   if (attempt.deadline && Date.now() >= attempt.deadline &&
-      ['test', 'module-review'].includes(attempt.phase)) finishModule();
+      ['test', 'module-review'].includes(attempt.phase)) finishModule({ answeredAt: attempt.deadline });
   else show(attempt.phase);
 }
 function launchModule() {
@@ -232,27 +290,37 @@ function launchModule() {
   save();
   show('test');
 }
-function finishModule() {
+function finishModule({ background = false, answeredAt = Date.now() } = {}) {
   const previousSection = currentModule().section;
+  for (let index = attempt.trackedModules ?? 0; index <= attempt.module; index++) {
+    recordModule(study, attempt.exam.modules[index], attempt.responses[index], answeredAt);
+  }
+  attempt.trackedModules = attempt.module + 1;
   attempt.module++;
   attempt.question = 0;
   if (attempt.module >= attempt.exam.modules.length) {
-    result = { exam: attempt.exam, responses: attempt.responses, finished: Date.now() };
-    history = [result, ...history].slice(0, 12);
+    const completed = { exam: attempt.exam, responses: attempt.responses, finished: answeredAt };
+    history = [completed, ...history].slice(0, 12);
     attempt = null;
-    resultFilter = 'all';
-    resetModuleTools();
     save();
-    show('results');
+    if (background) {
+      if (view === 'home' && !app.querySelector('dialog[open]')) show('home');
+    } else {
+      result = completed;
+      resultFilter = 'all';
+      resetModuleTools();
+      show('results');
+    }
     return;
   }
   const breakMinutes = attempt.exam.breakMinutes;
   const takeBreak = previousSection === 'rw' && currentModule().section === 'math' && breakMinutes > 0;
   attempt.phase = takeBreak ? 'break' : 'ready';
   attempt.deadline = takeBreak ? Date.now() + breakMinutes * 60000 : 0;
-  resetModuleTools();
+  if (!background) resetModuleTools();
   save();
-  show(attempt.phase);
+  if (!background) show(attempt.phase);
+  else if (view === 'home' && !app.querySelector('dialog[open]')) show('home');
 }
 function clockText() {
   const remaining = Math.max(0, Math.ceil((attempt.deadline - Date.now()) / 1000));
@@ -260,9 +328,9 @@ function clockText() {
 }
 function clock() {
   if (!attempt) return;
-  if (['test', 'module-review'].includes(view) && Date.now() >= attempt.deadline) {
+  if (['test', 'module-review'].includes(attempt.phase) && Date.now() >= attempt.deadline) {
     announce('Time is up. Your module has been submitted.');
-    finishModule();
+    finishModule({ background: !activeTimedView(), answeredAt: attempt.deadline });
     return;
   }
   const clockNode = document.querySelector('#clock');
@@ -462,9 +530,16 @@ function reviewResults() {
 }
 
 
-const views = { home, builder, ready, break: breakPage, test: testPage, 'module-review': reviewModule, results: reviewResults };
+const views = {
+  home, builder, ready, break: breakPage, test: testPage, 'module-review': reviewModule, results: reviewResults,
+  'study-setup': () => libraryFrame(studyViews.setup(studyPool(), studyFilters)),
+  'timed-setup': () => libraryFrame(studyViews.timed()),
+  drill: () => libraryFrame(studyViews.drill(drillSession(), study, dueItems(studyPool(), study.records).length, drillMode === 'free' && drillPool().length > 1, drillMode)),
+  progress: () => libraryFrame(studyViews.progress(study, studyPool())),
+};
 function show(next, focusAction, focusAttributes = {}) {
   const changed = view !== next;
+  if (changed && view === 'drill') resetMathTools();
   const keepPosition = !changed && next === 'test' && focusAction;
   const panels = ['.test-main', '.test-passage', '.test-question'];
   const positions = keepPosition ? panels.map(selector => app.querySelector(selector)?.scrollTop ?? 0) : [];
@@ -560,6 +635,19 @@ app.addEventListener('click', event => {
   }
   switch (action) {
     case 'home': if (activeTimedView()) { testPopover = ''; resetMathTools(); } show('home'); break;
+    case 'progress': show('progress'); break;
+    case 'timed-setup': show('timed-setup'); break;
+    case 'start-timed': {
+      const { section, count } = trigger.dataset;
+      const exam = timedExam(section, Number(count), builtIn[section], makeId());
+      if (exam) startExam(exam);
+      break;
+    }
+    case 'study-setup': studyFilters = { ...study.filters }; show('study-setup'); break;
+    case 'study-skill': studyFilters = { section: trigger.dataset.section, skill: trigger.dataset.skill, difficulty: '' }; show('study-setup'); break;
+    case 'study-resume': drillMode = 'free'; if (drillSession()?.item) show('drill'); break;
+    case 'study-review': startDrill('review'); break;
+    case 'study-next': nextDrill(); break;
     case 'close': modal?.close(); break;
     case 'import': importDialog(); break;
     case 'import-confirm': void importExams(modal, trigger); break;
@@ -578,8 +666,8 @@ app.addEventListener('click', event => {
     case 'delete': confirmAction('Delete this exam?', 'This removes the saved exam from this browser. Previous attempts stay in your results.', 'confirm-delete', 'Delete exam'); break;
     case 'confirm-delete': exams = exams.filter(exam => exam.id !== editId); save(); show('home'); break;
     case 'start': { const exam = getExam(id); if (exam) startExam(exam); break; }
-    case 'replace-attempt': { const exam = getExam(id); if (exam) beginAttempt(exam); break; }
-    case 'resume': resumeAttempt(); break;
+    case 'replace-attempt': if (replacementExam) beginAttempt(replacementExam); break;
+    case 'resume': replacementExam = undefined; modal?.close(); resumeAttempt(); break;
     case 'launch': launchModule(); break;
     case 'end-break': attempt.phase = 'ready'; attempt.deadline = 0; save(); show('ready'); break;
     case 'timer': timerHidden = !timerHidden; trigger.textContent = timerHidden ? 'Show' : 'Hide'; clock(); break;
@@ -643,6 +731,10 @@ app.addEventListener('click', event => {
 
 app.addEventListener('input', event => {
   const el = event.target;
+  if (view === 'drill' && el.name === 'response' && !drillSession()?.checked) {
+    drillSession().response = el.value;
+    save();
+  }
   if (el.id === 'numeric-answer' && activeTimedView()) {
     if (Date.now() >= attempt.deadline) { clock(); return; }
     responses()[currentKey()] = el.value;
@@ -661,6 +753,12 @@ app.addEventListener('input', event => {
 
 app.addEventListener('change', event => {
   const el = event.target;
+  if (el.closest('[data-study-form="practice"]') && el.matches('select')) {
+    studyFilters = { ...studyFilters, [el.name]: el.value };
+    if (el.name === 'section') studyFilters.skill = '';
+    show('study-setup');
+    app.querySelector(`[data-study-form="practice"] select[name="${el.name}"]`)?.focus();
+  }
   if (el.id === 'result-filter') {
     resultFilter = el.value;
     show('results');
@@ -668,7 +766,7 @@ app.addEventListener('change', event => {
   }
   if (view !== 'builder' || !el.matches('select[data-field]')) return;
   const field = el.dataset.field;
-  if (field === 'answer') activeQuestion().answer = el.value;
+  if (field === 'answer' || field === 'difficulty') activeQuestion()[field] = el.value;
   else {
     if (field === 'section') activeModule().section = el.value;
     if (field === 'type') {
@@ -677,6 +775,39 @@ app.addEventListener('change', event => {
     }
     show('builder');
     app.querySelector(`select[data-field="${field}"]`)?.focus();
+  }
+});
+
+app.addEventListener('submit', event => {
+  const form = event.target;
+  const kind = form.dataset.studyForm;
+  if (!kind) return;
+  event.preventDefault();
+  const fields = new FormData(form);
+  if (kind === 'goal') {
+    const goal = Number(fields.get('goal'));
+    if (!Number.isInteger(goal) || goal < 1 || goal > 500) return;
+    study.goal = goal;
+    save();
+    show('home');
+    app.querySelector('[data-study-form="goal"] button').focus();
+    announce(`Daily goal saved. ${goal} questions per day.`);
+  }
+  if (kind === 'practice') {
+    const filters = Object.fromEntries(fields);
+    if (filterPool(studyPool(), filters).length) startDrill('free', filters);
+  }
+  if (kind === 'answer') {
+    const session = drillSession();
+    const response = String(fields.get('response') ?? '').trim();
+    if (!session?.item || session.checked || !response) return;
+    session.correct = recordAnswer(study, session.item, response);
+    session.response = response;
+    session.checked = true;
+    session.answered++;
+    save();
+    show('drill', 'study-next');
+    announce(session.correct ? 'Correct.' : 'Incorrect. The correct answer and explanation are available.');
   }
 });
 
@@ -772,5 +903,8 @@ app.addEventListener('keydown', event => {
 
 
 window.addEventListener('focus', clock);
+window.addEventListener('focus', updateStudyOverview);
 setInterval(clock, 250);
+setInterval(updateStudyOverview, 15_000);
+if (importHistory(study, history) && history.length) save();
 show('home');

@@ -26,7 +26,9 @@ export const EXAMPLE_EXAM = {
   ],
 };
 
-export const templateCsv = `section,module,minutes,passage,prompt,a,b,c,d,answer,explanation,skill,image,title\nrw,1,10,"A short passage.","What is the central idea?",Choice A,Choice B,Choice C,Choice D,B,"Explain why B is correct.","Information and Ideas",,My Practice Exam\nmath,1,10,,"What is 2 + 2?",,,, ,4,"Add the two numbers.","Algebra",,My Practice Exam`;
+export const DIFFICULTIES = ['easy', 'medium', 'hard'];
+
+export const templateCsv = `section,module,minutes,passage,prompt,a,b,c,d,answer,explanation,skill,difficulty,image,title\nrw,1,10,"A short passage.","What is the central idea?",Choice A,Choice B,Choice C,Choice D,B,"Explain why B is correct.","Information and Ideas",easy,,My Practice Exam\nmath,1,10,,"What is 2 + 2?",,,, ,4,"Add the two numbers.","Algebra",easy,,My Practice Exam`;
 
 function fail(path, message) { throw new Error(`${path}: ${message}`); }
 function nonempty(value, path) {
@@ -91,8 +93,11 @@ function normalizeQuestion(q, path, fallbackId) {
     choices: normalizedChoices,
     answer,
     explanation: String(q.explanation ?? ''),
-    skill: String(q.skill ?? ''),
+    skill: String(q.skill ?? '').trim(),
   };
+  const difficulty = String(q.difficulty ?? '').trim().toLowerCase();
+  if (difficulty && !DIFFICULTIES.includes(difficulty)) fail(`${path}.difficulty`, 'must be easy, medium, or hard');
+  if (difficulty) question.difficulty = difficulty;
   const image = validImage(q.image, `${path}.image`);
   if (image) question.image = image;
   if (q.imageAlt != null && String(q.imageAlt).trim()) question.imageAlt = String(q.imageAlt).trim();
@@ -183,7 +188,7 @@ function fromCsv(text) {
     if (!groups.has(key)) groups.set(key, { section, moduleId: r.module, sourceOrder: groups.size, minutes: boundedNumber(r.minutes, `CSV row ${i + 2}.minutes`, 1 / 60, 180), questions: [] });
     const g = groups.get(key);
     if (g.minutes !== Number(r.minutes)) fail(`CSV row ${i + 2}.minutes`, 'must match other rows in the same module');
-    g.questions.push({ id: r.id, passage: r.passage, prompt: r.prompt, choices: r.choices, answer: r.answer, explanation: r.explanation, skill: r.skill, image: r.image, imageAlt: r.imagealt });
+    g.questions.push({ id: r.id, passage: r.passage, prompt: r.prompt, choices: r.choices, answer: r.answer, explanation: r.explanation, skill: r.skill, difficulty: r.difficulty, image: r.image, imageAlt: r.imagealt });
   });
   const ordered = [...groups.values()].sort((a, b) => {
     if (a.section !== b.section) return a.section === 'rw' ? -1 : 1;

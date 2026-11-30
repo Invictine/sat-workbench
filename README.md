@@ -12,6 +12,13 @@ Open the sample exam to try the testing interface. To make your own, choose **Im
 
 The workbench uses fixed, author-defined modules and reports raw results. Its testing layout is inspired by Bluebook; it is independent practice software and does not provide official SAT scoring.
 
+## Daily practice
+
+- **Timed sections** has one- and two-module options for Reading and Writing (27 questions in 32 minutes per module) and Math (22 questions in 35 minutes per module). Timed sections use the original built-in bank and hold feedback until submission.
+- **Free-range practice** draws from the built-in bank and your imported exams. Filter by section, topic, and difficulty, and keep going with immediate feedback. Questions without a difficulty tag appear under Unrated.
+- **Spaced review** brings a missed answer back after 10 minutes. Successful reviews extend the interval to 1, 3, 7, 14, 30, and then 60 days. Miss it again and the interval resets. Due items also take priority in matching free-range practice.
+- **Daily goal and progress** count checked practice answers and submitted exam answers, including reviews. Topic accuracy uses the first answer to each unique question. The goal resets each day using the browser’s local date. Progress and review schedules stay in the same browser and site.
+
 ## Start
 
 Open the hosted Site or build locally with Node.js.
@@ -34,7 +41,7 @@ If you used Module at another URL, export each custom exam there and import it a
 
 Use **Import questions** to upload or paste CSV or JSON. Module includes a sample exam and a downloadable CSV template. In the editor, set the order and timing of the modules, edit individual questions, and choose whether to include a break between Reading and Writing and Math.
 
-The CSV fields `section,module,minutes,prompt,answer` are required. Use `rw` or `math` for section. Put all four choices in `a,b,c,d` and use a letter A–D for the key. For numeric responses, leave all four choice columns blank and give a decimal, integer, or fraction as the key. You can quote a comma-separated list of accepted numeric values. Optional columns include `passage,explanation,skill,image,imageAlt,title`. A module can have any positive number of questions. Rows for each module share the same duration, in minutes.
+The CSV fields `section,module,minutes,prompt,answer` are required. Use `rw` or `math` for section. Put all four choices in `a,b,c,d` and use a letter A–D for the key. For numeric responses, leave all four choice columns blank and give a decimal, integer, or fraction as the key. You can quote a comma-separated list of accepted numeric values. Optional columns include `passage,explanation,skill,difficulty,image,imageAlt,title`. Difficulty accepts `easy`, `medium`, or `hard`. A module can have any positive number of questions. Rows for each module share the same duration, in minutes.
 
 JSON exported from the exam editor is directly re-importable. For hand-authored JSON, use this shape.
 
@@ -52,6 +59,7 @@ JSON exported from the exam editor is directly re-importable. For hand-authored 
           "choices": [],
           "answer": "1/2",
           "skill": "Algebra",
+          "difficulty": "easy",
           "explanation": "Divide both sides by 2."
         }
       ]

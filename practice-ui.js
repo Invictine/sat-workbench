@@ -1,0 +1,97 @@
+import { DIFFICULTIES } from './data.js';
+import { SAT_FORMAT, dueItems, filterPool, skillStats, studyDay, studyWeek } from './practice.js';
+
+const titleCase = value => value.charAt(0).toUpperCase() + value.slice(1);
+const letters = ['A', 'B', 'C', 'D'];
+
+export function createPracticeViews({ button, escape, imageMarkup, icon }) {
+  const sectionLabel = section => SAT_FORMAT[section]?.name;
+  const option = (value, label, selected) => `<option value="${escape(value)}" ${value === selected ? 'selected' : ''}>${escape(label)}</option>`;
+
+  function overview(study, due) {
+    const done = study.days[studyDay()] ?? 0;
+    return `<section class="study-overview" aria-labelledby="study-title">
+      <div class="study-hero"><div><h1 id="study-title">SAT practice</h1><p>Practice by topic, test your pacing, and revisit missed questions.</p></div>
+      <section class="goal-card" aria-label="Daily question goal"><div class="goal-top"><h2>Daily goal</h2><span><strong data-today-count>${done}</strong> / ${study.goal} questions</span></div>
+      <progress value="${Math.min(done, study.goal)}" max="${study.goal}" aria-label="Daily question goal progress"></progress>
+      <form data-study-form="goal" class="goal-form"><label for="study-goal">Questions per day</label><input id="study-goal" name="goal" type="number" min="1" max="500" value="${study.goal}" required><button class="btn secondary small" type="submit">Save goal</button></form></section></div>
+      <div class="study-paths">
+        <div><h2>Free-range practice</h2><p>Pick a topic and difficulty. Get feedback as you go.</p>${button(study.session?.mode === 'free' ? 'Resume practice' : 'Set up practice', study.session?.mode === 'free' ? 'study-resume' : 'study-setup', 'primary small')}${study.session?.mode === 'free' ? button('Change filters', 'study-setup', 'ghost small') : ''}</div>
+        <div><h2>Timed sections</h2><p>Work under the SAT time limit with feedback after submission.</p>${button('Choose a section', 'timed-setup', 'secondary small')}</div>
+        <div><h2>Spaced review</h2><p>Questions due for review <strong data-due-count>${due}</strong></p>${button(study.reviewSession?.item ? 'Resume review' : 'Review due questions', 'study-review', 'secondary small', due || study.reviewSession?.item ? '' : 'disabled')}</div>
+      </div></section>`;
+  }
+
+  function setup(items, filters) {
+    const section = filters.section ?? '';
+    const skill = filters.skill ?? '';
+    const difficulty = filters.difficulty ?? '';
+    const topics = [...new Set(filterPool(items, { section }).map(item => item.skill))].sort((a, b) => a.localeCompare(b));
+    const matching = filterPool(items, filters).length;
+    const difficulties = [...DIFFICULTIES, 'unrated'];
+    return `<section class="study-page" aria-labelledby="study-title"><div class="study-heading"><h1 id="study-title">Free-range practice</h1><p>Missed questions come back when they’re due. You can keep practicing for as long as you like.</p></div>
+      <form class="study-settings" data-study-form="practice"><div class="study-fields">
+      <div class="field"><label for="practice-section">Section</label><select id="practice-section" name="section">${option('', 'Both sections', section)}${Object.entries(SAT_FORMAT).map(([key, format]) => option(key, format.name, section)).join('')}</select></div>
+      <div class="field"><label for="practice-topic">Topic</label><select id="practice-topic" name="skill">${option('', 'All topics', skill)}${topics.map(topic => option(topic, topic, skill)).join('')}</select></div>
+      <div class="field"><label for="practice-difficulty">Difficulty</label><select id="practice-difficulty" name="difficulty">${option('', 'Any difficulty', difficulty)}${difficulties.map(value => option(value, titleCase(value), difficulty)).join('')}</select></div></div>
+      <div class="study-settings-footer"><p role="status">${matching ? `${matching} matching ${matching === 1 ? 'question' : 'questions'}` : 'No matches. Choose another topic or difficulty.'}</p>
+      <button type="submit" class="btn primary" ${matching ? '' : 'disabled'}>Start practice</button></div></form></section>`;
+  }
+
+  function timed() {
+    return `<section class="study-page" aria-labelledby="study-title"><div class="study-heading"><h1 id="study-title">Timed sections</h1><p>Take one module or both in order. The timer keeps running when you leave, and answers lock when time runs out.</p></div>
+      <div class="timed-options">${Object.entries(SAT_FORMAT).map(([section, format]) => `<article class="timed-option"><h2>${format.name}</h2>
+      <p>${format.count} questions and ${format.minutes} minutes per module. A full section is ${format.count * 2} questions and ${format.minutes * 2} minutes.</p>
+      <div class="actions">${button('One module', 'start-timed', 'secondary', `data-section="${section}" data-count="1" aria-label="One ${format.name} module"`)}${button('Full section', 'start-timed', 'primary', `data-section="${section}" data-count="2" aria-label="Full ${format.name} section"`)}</div></article>`).join('')}</div>
+      <p class="study-caption">Timed sections use original practice questions, fixed modules, and raw scores.</p></section>`;
+  }
+
+  function drill(session, study, due, canSkip, drillMode) {
+    if (!session?.item) return `<section class="study-page study-heading">${drillMode === 'review'
+      ? `<h1>Review complete</h1><p>You’re caught up on due questions. Missed answers return after a short delay.</p>${button('Back to practice', 'home', 'primary')}`
+      : `<h1>No matching questions</h1><p>Choose a different topic or difficulty to continue.</p>${button('Change filters', 'study-setup', 'primary')}`}</section>`;
+    const { item, response, checked, correct, mode, answered } = session;
+    const { question, section, skill } = item;
+    const record = study.records[item.key];
+    const selectedAnswer = question.choices.length ? `${question.answer}. ${question.choices[letters.indexOf(question.answer)]}` : question.answer;
+    const done = study.days[studyDay()] ?? 0;
+    return `<section class="study-page drill-page"><div class="study-heading drill-heading"><div><h1>${mode === 'review' ? 'Spaced review' : 'Free-range practice'}</h1><p>${sectionLabel(section)} · ${escape(skill)}${question.difficulty ? ` · ${titleCase(question.difficulty)}` : ''}</p></div>
+      <div class="actions">${section === 'math' ? button(icon('calculator') + '<span>Calculator</span>', 'calculator', 'secondary small') + button(icon('reference') + '<span>Reference</span>', 'reference', 'secondary small') : ''}${button('Finish for now', 'home', 'ghost small')}</div></div>
+      <div class="drill-summary"><span>${answered} answered this session</span><span>${done} / ${study.goal} today${mode === 'review' ? ` · ${due} due` : ''}</span></div>
+      <div class="drill-work ${question.passage || question.image ? 'has-context' : ''}">${question.passage || question.image ? `<aside class="drill-context" aria-label="Question context">${question.passage ? `<div class="passage-text">${escape(question.passage)}</div>` : ''}${imageMarkup(question)}</aside>` : ''}
+      <form data-study-form="answer" class="drill-form"><h2 id="drill-prompt" tabindex="-1">${escape(question.prompt)}</h2>
+      ${question.choices.length ? `<fieldset class="drill-choices" aria-labelledby="drill-prompt" ${checked ? 'disabled' : ''}>${question.choices.map((choice, i) => {
+        const letter = letters[i];
+        const status = checked && (letter === question.answer ? 'drill-right' : letter === response ? 'drill-wrong' : '');
+        return `<label class="choice ${status || ''}"><input type="radio" name="response" value="${letter}" ${letter === response ? 'checked' : ''} required><span class="letter" aria-hidden="true">${letter}</span><span class="choice-text">${escape(choice)}</span></label>`;
+      }).join('')}</fieldset>` : `<label class="field numeric drill-number">Your answer<input name="response" value="${escape(response)}" required maxlength="100" autocomplete="off" spellcheck="false" ${checked ? 'readonly' : ''}></label>`}
+      ${checked ? `<div class="drill-feedback ${correct ? 'drill-right' : 'drill-wrong'}" role="status"><strong>${correct ? 'Correct' : 'Incorrect'}</strong>${correct ? '' : `<p>Correct answer: ${escape(selectedAnswer)}</p>`}
+      ${question.explanation ? `<p>${escape(question.explanation)}</p>` : ''}${record.missed ? `<p class="study-caption">${correct ? `Next review ${escape(new Date(record.due).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}.` : 'This question will be due again in 10 minutes.'}</p>` : ''}</div>` : ''}
+      <div class="actions drill-actions">${checked ? button('Next question', 'study-next', 'primary') : `<button type="submit" class="btn primary">Check answer</button>${mode === 'free' && canSkip ? button('Skip', 'study-next', 'ghost') : ''}`}</div></form></div></section>`;
+  }
+
+  function progress(study, items) {
+    const rows = skillStats(study.records, items);
+    const available = new Set(items.map(item => JSON.stringify([item.section, item.skill])));
+    const week = studyWeek(study.days);
+    const chartMax = Math.max(study.goal, ...week.map(day => day.count));
+    const due = dueItems(items, study.records).length;
+    const answered = Object.values(study.days).reduce((sum, day) => sum + day, 0);
+    const accuracyStatus = ({ accuracy, unique }) => unique < 5 ? 'Keep practicing' : accuracy >= 80 ? 'Strength' : accuracy < 60 ? 'Focus area' : 'Developing';
+    return `<section class="study-page" aria-labelledby="study-title"><div class="study-heading drill-heading"><div><h1 id="study-title">Your progress</h1><p>${answered} answers recorded · ${due} due for review</p></div>${button('Review due questions', 'study-review', 'secondary small', due ? '' : 'disabled')}</div>
+      <section class="progress-week"><div class="goal-top"><h2>Last 7 days</h2><p>${study.goal} questions per day</p></div>
+      <figure class="study-chart" aria-label="Questions answered over the last seven days"><div class="chart-goal" style="--height:${100 * study.goal / chartMax}%" aria-hidden="true"></div>
+      ${week.map((day, i) => `<div class="chart-day ${i === 6 ? 'chart-today' : ''}" aria-label="${escape(day.label)}, ${day.count} answers"><div class="chart-bar" style="--height:${100 * day.count / chartMax}%"><span>${day.count}</span></div><span class="chart-day-label">${i === 6 ? 'Today' : escape(day.label)}</span></div>`).join('')}</figure></section>
+      <section class="skill-section"><h2>Skills by topic</h2><p>Accuracy uses your first answer to each question. Strengths and focus areas appear after five different questions in a topic.</p>
+      ${Object.entries(SAT_FORMAT).map(([section, format]) => `<div class="skill-group"><h3>${format.name}</h3><ul>${rows.filter(row => row.section === section).map(row => {
+        const status = accuracyStatus(row);
+        const key = JSON.stringify([section, row.skill]);
+        return `<li class="skill-row"><div class="skill-name"><strong>${escape(row.skill)}</strong><span>${row.unique} ${row.unique === 1 ? 'question' : 'questions'} · ${row.answers} ${row.answers === 1 ? 'answer' : 'answers'}</span></div>
+        <div class="skill-accuracy"><span>${row.accuracy === null ? '—' : `${row.accuracy}%`}</span><progress value="${row.accuracy ?? 0}" max="100" aria-label="${escape(row.skill)} first-attempt accuracy"></progress></div>
+        <span class="skill-status" data-status="${status}">${row.unique ? status : 'Start here'}</span>
+        ${available.has(key) ? button('Practice', 'study-skill', 'secondary small', `data-section="${section}" data-skill="${escape(row.skill)}" aria-label="Practice ${escape(row.skill)}"`) : ''}</li>`;
+      }).join('')}</ul></div>`).join('')}</section></section>`;
+  }
+
+  return { overview, setup, timed, drill, progress };
+}
