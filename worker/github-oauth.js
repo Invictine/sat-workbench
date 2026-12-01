@@ -1,0 +1,95 @@
+import { json, newToken, sessionCookies, tokenFrom, tokenHash } from './auth.js';
+
+const PREFIX = '/api/auth/github';
+const CHALLENGE_COOKIE = '__Host-module_github_oauth';
+const CHALLENGE_AGE = 600;
+const USER_AGENT = 'Module-SAT-Workbench';
+
+export function githubOAuthConfigured(env) {
+  return Boolean(env.GITHUB_OAUTH_CLIENT_ID?.trim() && env.GITHUB_OAUTH_CLIENT_SECRET?.trim());
+}
+
+function challengeCookie(state, age) {
+  return `${CHALLENGE_COOKIE}=${state}; Path=/; Max-Age=${age}; Secure; HttpOnly; SameSite=Lax`;
+}
+
+function backToApp(status, cookies = []) {
+  const headers = new Headers({ Location: `/?auth=${status}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  for (const cookie of cookies) headers.append('Set-Cookie', cookie);
+  return new Response(null, { status: 303, headers });
+}
+
+async function startOAuth(db, clientId, redirectUri) {
+  const state = newToken();
+  const verifier = newToken();
+  const now = Date.now();
+  const [stateHash, challenge] = await Promise.all([tokenHash(state), tokenHash(verifier)]);
+  await db.batch([
+    db.prepare('DELETE FROM oauth_challenges WHERE expires_at <= ?').bind(now),
+    db.prepare('INSERT INTO oauth_challenges (state_hash, verifier, expires_at) VALUES (?, ?, ?)')
+      .bind(stateHash, verifier, now + CHALLENGE_AGE * 1000),
+  ]);
+  const authorization = new URL('https://github.com/login/oauth/authorize');
+  authorization.search = new URLSearchParams({
+    client_id: clientId, redirect_uri: redirectUri, scope: '', state, code_challenge: challenge, code_challenge_method: 'S256',
+  });
+  return json({ authorizationUrl: authorization.href }, 200, [challengeCookie(state, CHALLENGE_AGE)]);
+}
+
+async function githubUser(env, code, redirectUri, verifier) {
+  const tokenResponse = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
+    body: new URLSearchParams({
+      client_id: env.GITHUB_OAUTH_CLIENT_ID.trim(), client_secret: env.GITHUB_OAUTH_CLIENT_SECRET.trim(),
+      code, redirect_uri: redirectUri, code_verifier: verifier,
+    }),
+    redirect: 'error', signal: AbortSignal.timeout(8000),
+  });
+  if (!tokenResponse.ok) return null;
+  const token = await tokenResponse.json();
+  if (typeof token?.access_token !== 'string' || !token.access_token) return null;
+  const profileResponse = await fetch('https://api.github.com/user', {
+    headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token.access_token}`, 'User-Agent': USER_AGENT },
+    redirect: 'error', signal: AbortSignal.timeout(8000),
+  });
+  if (!profileResponse.ok) return null;
+  const profile = await profileResponse.json();
+  if (!Number.isSafeInteger(profile?.id) || profile.id < 1 || typeof profile.login !== 'string' || !profile.login) return null;
+  const name = typeof profile.name === 'string' && profile.name.trim() ? profile.name.trim() : profile.login;
+  return { id: `github:${profile.id}`, name: name.slice(0, 60) };
+}
+
+async function finishOAuth(request, env, url, redirectUri) {
+  const state = tokenFrom(request, CHALLENGE_COOKIE);
+  if (!state || url.searchParams.get('state') !== state) return backToApp('github_failed');
+  const cleared = challengeCookie('', 0);
+  const challenge = await env.DB.prepare(`DELETE FROM oauth_challenges WHERE state_hash = ? AND expires_at > ?
+    RETURNING verifier`).bind(await tokenHash(state), Date.now()).first();
+  if (!challenge) return backToApp('github_failed', [cleared]);
+  const code = url.searchParams.get('code');
+  if (url.searchParams.get('error') === 'access_denied') return backToApp('github_cancelled', [cleared]);
+  if (!code || code.length > 512 || url.searchParams.has('error')) return backToApp('github_failed', [cleared]);
+  const user = await githubUser(env, code, redirectUri, challenge.verifier).catch(() => null);
+  if (!user) return backToApp('github_failed', [cleared]);
+  const cookies = await sessionCookies(env.DB, user, [env.DB.prepare(`INSERT INTO users (id, display_name, created_at)
+    VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET display_name = excluded.display_name`)
+    .bind(user.id, user.name, Date.now())]);
+  return backToApp('github', [cleared, ...cookies]);
+}
+
+export async function handleGitHubOAuth(request, env, url, origin) {
+  const start = url.pathname === `${PREFIX}/start`;
+  const callback = url.pathname === `${PREFIX}/callback`;
+  if (!start && !callback) return json({ error: 'Unknown account endpoint.' }, 404);
+  if (request.method !== (start ? 'POST' : 'GET')) return json({ error: 'Method not allowed.' }, 405);
+  if (!githubOAuthConfigured(env)) {
+    if (callback) return backToApp('github_failed');
+    return json({ error: 'GitHub sign-in is unavailable.' }, 503);
+  }
+  const limit = await env.AUTH_LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') ?? 'local' });
+  if (!limit.success) return json({ error: 'Too many sign-in requests. Try again in a minute.' }, 429);
+  const redirectUri = `${origin}${PREFIX}/callback`;
+  if (start) return startOAuth(env.DB, env.GITHUB_OAUTH_CLIENT_ID.trim(), redirectUri);
+  return finishOAuth(request, env, url, redirectUri);
+}

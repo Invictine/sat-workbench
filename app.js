@@ -29,6 +29,7 @@ let account = null;
 let accountSync = null;
 let authAvailable = false;
 let authBusy = false;
+let githubOAuth = false;
 let publishableKey;
 let clerk;
 let clerkSessionChanged = false;
@@ -293,22 +294,23 @@ function updateSyncStatus() {
   for (const node of app.querySelectorAll('[data-sync-visible]')) node.hidden = !node.dataset.syncVisible.split(' ').includes(state);
 }
 
-function accountDialog() {
+function accountDialog(message = '') {
   const close = button('Close', 'close', 'ghost small');
   if (!account) {
     const passkeys = browserSupportsWebAuthn();
+    const githubActions = githubOAuth ? `<div class="actions account-actions">${button('Continue with GitHub', 'github-login', 'primary')}</div>` : '';
     const clerkActions = publishableKey ? `<div class="actions account-actions">${button('Continue with Clerk', 'clerk-login', 'primary')}</div>` : '';
     const legacy = passkeys ? publishableKey
       ? `<details class="account-register"><summary>Already have a Module passkey?</summary><div class="actions">${button('Use existing passkey', 'account-login', 'secondary')}</div></details>`
-      : `<div class="actions account-actions">${button('Sign in with a passkey', 'account-login', 'primary')}</div>
+      : `<div class="actions account-actions">${button('Sign in with a passkey', 'account-login', githubOAuth ? 'secondary' : 'primary')}</div>
       <form data-account-form="register" class="account-register"><h3>New to Module?</h3>
         <label class="field" for="account-name">Display name<input id="account-name" name="name" maxlength="60" autocomplete="nickname" required></label>
         <button type="submit" class="btn secondary">Create account with a passkey</button></form>`
       : '';
     dialog(`<div class="section-head"><h2>Sign in to Module</h2>${close}</div>
-      <p>${publishableKey || passkeys ? 'Sync your tests and practice progress across devices.' : 'This browser does not support passkeys. You can still practice as a guest.'}</p>
-      ${clerkActions}${legacy}
-      <p data-account-error class="notice error" role="alert" hidden></p>`, 'Sign in to Module');
+      <p>${githubOAuth || publishableKey || passkeys ? 'Sync your tests and practice progress across devices.' : 'This browser does not support passkeys. You can still practice as a guest.'}</p>
+      ${githubActions}${clerkActions}${legacy}
+      <p data-account-error class="notice error" role="alert" ${message ? '' : 'hidden'}>${escape(message)}</p>`, 'Sign in to Module');
     return;
   }
   dialog(`<div class="section-head"><h2>Your account</h2>${close}</div><p class="account-name">${escape(account.name)}</p>
@@ -317,7 +319,7 @@ function accountDialog() {
     <div class="actions account-actions">${button('Retry sync', 'account-retry', 'secondary', 'data-sync-visible="pending large" hidden')}
     ${button('Keep this device’s progress', 'account-keep', 'primary', 'data-sync-visible="conflict" hidden')}
     ${button('Use account progress', 'account-remote', 'secondary', 'data-sync-visible="conflict" hidden')}
-    ${button('Sign in again', account.clerk ? 'clerk-login' : 'account-login', 'primary', 'data-sync-visible="expired" hidden')}
+    ${button('Sign in again', account.clerk ? 'clerk-login' : account.id.startsWith('github:') && githubOAuth ? 'github-login' : 'account-login', 'primary', 'data-sync-visible="expired" hidden')}
     ${button('Sign out', 'account-logout', 'ghost')}</div>`, 'Your account');
   updateSyncStatus();
 }
@@ -397,9 +399,14 @@ function applyClerkSessionChange() {
 
 async function reopenSession() {
   if (authBusy || account?.clerk || !/^https?:$/.test(location.protocol)) return;
-  const { user, clerkPublishableKey } = await requestApi('/api/auth/session');
+  const { user, clerkPublishableKey, githubOAuth: available } = await requestApi('/api/auth/session');
   authAvailable = true;
+  githubOAuth = available === true;
   publishableKey = clerkPublishableKey;
+  if (user?.id.startsWith('github:')) {
+    if (user.id !== account?.id) await openAccount(user);
+    return;
+  }
   if (publishableKey) {
     try {
       await connectClerk();
@@ -410,6 +417,23 @@ async function reopenSession() {
   }
   if (user && user.id !== account?.id) await openAccount(user);
   else if (!user && account) openGuest();
+}
+
+function finishGitHubSignIn() {
+  const url = new URL(location.href);
+  const status = url.searchParams.get('auth');
+  if (!['github', 'github_failed', 'github_cancelled'].includes(status)) return;
+  url.searchParams.delete('auth');
+  window.history.replaceState(window.history.state, '', url);
+  if (status === 'github' && account?.id.startsWith('github:')) {
+    announceAccountChange();
+    announce('Signed in with GitHub.');
+    if (transferableGuest) accountDialog();
+    return;
+  }
+  const message = status === 'github_cancelled' ? 'GitHub sign-in was cancelled.' : 'GitHub sign-in could not finish. Try again.';
+  if (authAvailable && !account) accountDialog(message);
+  else announce(message);
 }
 
 async function runAccountAction(modal, action) {
@@ -1163,6 +1187,14 @@ app.addEventListener('click', event => {
     case 'targeted-resume': drillMode = 'targeted'; if (drillSession()?.item) show('drill'); break;
     case 'report-download': downloadReport(); break;
     case 'account': accountDialog(); break;
+    case 'github-login': void runAccountAction(modal, async () => {
+      const { authorizationUrl } = await requestApi('/api/auth/github/start', { method: 'POST' });
+      const destination = new URL(authorizationUrl);
+      if (destination.origin !== 'https://github.com' || destination.pathname !== '/login/oauth/authorize') {
+        throw new Error('GitHub sign-in could not start. Try again.');
+      }
+      window.location.assign(destination.href);
+    }); break;
     case 'clerk-login': void runAccountAction(modal, async () => {
       await connectClerk();
       if (await restoreClerkAccount(true)) {
@@ -1570,4 +1602,5 @@ setInterval(updateStudyOverview, 15_000);
 app.innerHTML = '<main class="page" aria-busy="true"><p role="status">Opening Module…</p></main>';
 void reopenSession().catch(() => {}).finally(() => {
   if (view === 'boot') useSnapshot(saved);
+  finishGitHubSignIn();
 });

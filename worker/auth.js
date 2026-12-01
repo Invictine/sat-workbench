@@ -18,16 +18,16 @@ function cookie(name, value, age) {
   return `${name}=${value}; Path=/; Max-Age=${age}; Secure; HttpOnly; SameSite=Strict`;
 }
 
-function tokenFrom(request, name) {
+export function tokenFrom(request, name) {
   const value = request.headers.get('Cookie')?.split(/;\s*/).find(part => part.startsWith(`${name}=`))?.slice(name.length + 1);
   return /^[A-Za-z0-9_-]{43}$/.test(value ?? '') ? value : null;
 }
 
-function newToken() {
+export function newToken() {
   return isoBase64URL.fromBuffer(crypto.getRandomValues(new Uint8Array(32)));
 }
 
-async function tokenHash(token) {
+export async function tokenHash(token) {
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode(token));
   return isoBase64URL.fromBuffer(new Uint8Array(digest));
 }
@@ -60,7 +60,7 @@ export async function getUser(request, db) {
     .bind(await tokenHash(token), Date.now()).first();
 }
 
-async function issueSession(db, user, statements = []) {
+export async function sessionCookies(db, user, statements = []) {
   const token = newToken();
   const now = Date.now();
   await db.batch([...statements,
@@ -68,7 +68,11 @@ async function issueSession(db, user, statements = []) {
     db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
       .bind(await tokenHash(token), user.id, now + SESSION_AGE * 1000),
   ]);
-  return json({ user }, 200, [cookie(CHALLENGE_COOKIE, '', 0), cookie(SESSION_COOKIE, token, SESSION_AGE)]);
+  return [cookie(CHALLENGE_COOKIE, '', 0), cookie(SESSION_COOKIE, token, SESSION_AGE)];
+}
+
+async function issueSession(db, user, statements = []) {
+  return json({ user }, 200, await sessionCookies(db, user, statements));
 }
 
 async function saveChallenge(db, options, kind, user = null) {
