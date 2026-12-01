@@ -10,6 +10,7 @@ export const SAT_FORMAT = {
     domains: [['Algebra', 7], ['Advanced Math', 7], ['Problem-Solving and Data Analysis', 4], ['Geometry and Trigonometry', 4]],
   },
 };
+export const MAX_CUSTOM_QUESTIONS = 98;
 
 const DAY = 86_400_000;
 const REVIEW_DELAYS = [DAY, 3 * DAY, 7 * DAY, 14 * DAY, 30 * DAY, 60 * DAY];
@@ -43,7 +44,10 @@ function skillFor(question, section) {
 }
 
 export function practiceItem(question, section) {
-  const content = JSON.stringify([section, question.passage || '', question.prompt, question.choices, question.answer, question.image || '']);
+  const identity = [section, question.passage || '', question.prompt, question.choices, question.answer, question.image || ''];
+  const rich = question.rich;
+  if (rich?.passage || rich?.prompt || rich?.choices) identity.push(rich.passage ?? '', rich.prompt ?? '', rich.choices ?? []);
+  const content = JSON.stringify(identity);
   // Content identity keeps review history stable across duplicate imports and metadata edits.
   let low = 0x811c9dc5;
   let high = 0x9e3779b9;
@@ -115,21 +119,23 @@ export function topicKey(section, skill) {
 }
 
 export function normalizeFilters(filters = {}) {
-  const { section: requestedSection, difficulty = '', topics: requestedTopics, skill } = filters ?? {};
+  const { section: requestedSection, difficulty, difficulties: requestedDifficulties, topics: requestedTopics, skill } = filters ?? {};
   const section = Object.hasOwn(SAT_FORMAT, requestedSection) ? requestedSection : '';
   const topics = Array.isArray(requestedTopics) ? [...new Set(requestedTopics)] : skill ? [topicKey(section || '*', skill)] : [];
-  return { section, topics, difficulty };
+  const requested = Array.isArray(requestedDifficulties) ? requestedDifficulties : [difficulty];
+  const difficulties = [...DIFFICULTIES, 'unrated'].filter(level => requested.includes(level));
+  return { section, topics, difficulties };
 }
 
 export function filterPool(items, filters = {}) {
-  const { section, topics, difficulty } = normalizeFilters(filters);
+  const { section, topics, difficulties } = normalizeFilters(filters);
   const selected = new Set(topics);
   const hasTopicFilter = topics.some(key => typeof key === 'string' && (!section || key.startsWith(`["${section}",`) || key.startsWith('["*",')));
   return items.filter(item => {
     if (section && item.section !== section) return false;
     if (hasTopicFilter && !selected.has(topicKey(item.section, item.skill))
       && !selected.has(topicKey('*', item.skill))) return false;
-    return !difficulty || (item.question.difficulty || 'unrated') === difficulty;
+    return !difficulties.length || difficulties.includes(item.question.difficulty || 'unrated');
   });
 }
 
@@ -177,6 +183,27 @@ function shuffled(input) {
     [items[i], items[j]] = [items[j], items[i]];
   }
   return items;
+}
+
+export function customExam(items, count, id) {
+  if (!Number.isInteger(count) || count < 1 || count > MAX_CUSTOM_QUESTIONS || count > items.length) return null;
+  const available = shuffled(items);
+  const sections = Object.keys(SAT_FORMAT);
+  // Make room for both sections when the filters and requested length allow it.
+  const selected = count >= sections.length
+    ? sections.flatMap(section => available.find(item => item.section === section) ?? [])
+    : [];
+  const included = new Set(selected.map(item => item.key));
+  selected.push(...available.filter(item => !included.has(item.key)).slice(0, count - selected.length));
+  let questionNumber = 0;
+  const modules = sections.flatMap(section => {
+    const questions = selected.filter(item => item.section === section)
+      .map(item => ({ ...item.question, id: `${id}-q-${++questionNumber}` }));
+    if (!questions.length) return [];
+    const format = SAT_FORMAT[section];
+    return { section, questions, minutes: Math.ceil(format.minutes * questions.length / format.count) };
+  });
+  return { id, title: 'Custom SAT practice test', breakMinutes: 0, modules };
 }
 
 export function timedExam(section, moduleCount, questions, id) {

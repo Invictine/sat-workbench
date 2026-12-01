@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EXAMPLE_EXAM, parseImport, validateExam } from '../data.js';
 import { MATH_QUESTIONS } from '../math-bank.js';
 import { RW_QUESTIONS } from '../rw-bank.js';
-import { SAT_FORMAT, dueItems, filterPool, importHistory, nextPracticeItem, normalizeFilters, practiceItem, questionPool, recordAnswer, skillStats, studyDay, studyState, timedExam, topicKey } from '../practice.js';
+import { SAT_FORMAT, customExam, dueItems, filterPool, importHistory, nextPracticeItem, normalizeFilters, practiceItem, questionPool, recordAnswer, skillStats, studyDay, studyState, timedExam, topicKey } from '../practice.js';
 
 const now = new Date(2026, 10, 30, 13).getTime();
 const minute = 60_000;
@@ -53,10 +53,25 @@ test('legacy skill filters normalize and continue to match imported topic labels
   const rw = practiceItem({ prompt: 'rw', answer: 'a', skill: 'Algebra' }, 'rw');
   const math = practiceItem({ prompt: 'math', answer: 'a', skill: 'Algebra' }, 'math');
   assert.deepEqual(normalizeFilters({ section: 'rw', skill: 'Algebra' }), {
-    section: 'rw', topics: [topicKey('rw', 'Algebra')], difficulty: '',
+    section: 'rw', topics: [topicKey('rw', 'Algebra')], difficulties: [],
   });
   assert.deepEqual(filterPool([rw, math], { skill: 'Algebra' }), [rw, math]);
   assert.deepEqual(filterPool([rw, math], { section: 'math', skill: 'Algebra' }), [math]);
+});
+
+test('mixed difficulty filters generate a unique, valid test with both sections', () => {
+  const items = questionPool([{ modules: [
+    { section: 'rw', questions: RW_QUESTIONS },
+    { section: 'math', questions: MATH_QUESTIONS },
+  ] }]);
+  const pool = filterPool(items, { difficulties: ['easy', 'hard'] });
+  const exam = validateExam(customExam(pool, 25, 'mixed'));
+  assert.deepEqual(exam.modules.map(module => module.section), ['rw', 'math']);
+  const questions = exam.modules.flatMap(module => module.questions);
+  assert.equal(questions.length, 25);
+  assert.equal(questionPool([exam]).length, 25);
+  assert.ok(questions.every(question => ['easy', 'hard'].includes(question.difficulty)));
+  assert.equal(customExam(pool, pool.length + 1, 'too-many'), null);
 });
 
 test('missed questions take priority once due and successful reviews space out', () => {

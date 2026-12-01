@@ -101,6 +101,15 @@ function normalizeQuestion(q, path, fallbackId) {
   const image = validImage(q.image, `${path}.image`);
   if (image) question.image = image;
   if (q.imageAlt != null && String(q.imageAlt).trim()) question.imageAlt = String(q.imageAlt).trim();
+  const rich = {};
+  for (const field of ['passage', 'prompt', 'explanation']) {
+    if (typeof q.rich?.[field] === 'string' && q.rich[field].trim()) rich[field] = q.rich[field];
+  }
+  if (normalizedChoices.length && Array.isArray(q.rich?.choices) && q.rich.choices.length === normalizedChoices.length) {
+    const richChoices = q.rich.choices.map(choice => typeof choice === 'string' && choice.trim() ? choice : null);
+    if (richChoices.some(Boolean)) rich.choices = richChoices;
+  }
+  if (Object.keys(rich).length) question.rich = rich;
   return question;
 }
 

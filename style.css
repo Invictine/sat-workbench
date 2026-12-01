@@ -102,6 +102,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 .question-image { display: block; max-width: 100%; max-height: 440px; margin: 18px auto; object-fit: contain; }
 .passage-text { white-space: pre-wrap; }
+.question-rich { white-space: normal; }
+.question-rich p:first-child { margin-top: 0; }
+.question-rich p:last-child { margin-bottom: 0; }
+.question-rich .italic { font-style: italic; }
+.question-rich .underline { text-decoration: underline; }
+.question-rich .bold { font-weight: bold; }
+.question-rich figure { margin: 0.75em 0; }
+.question-rich table { margin: 0.75em 0; border-collapse: collapse; }
+.question-rich th, .question-rich td { padding: 0.3em 0.6em; border: 1px solid currentColor; }
+.question-rich .question-figure { display: block; max-width: 100%; height: auto; margin: 0.6em 0; }
+.question-rich .math-img { vertical-align: middle; max-width: 100%; }
+.question-difficulty { text-transform: capitalize; }
 /* Builder, review and score views */
 .builder-grid { display: grid; grid-template-columns: 255px minmax(0, 1fr); align-items: start; gap: 20px; }
 .builder-side { padding: 19px; }

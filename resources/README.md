@@ -8,10 +8,11 @@ For additional practice, see [Bluebook](https://bluebook.collegeboard.org/studen
 
 The workbench's **Import questions** dialog accepts JSON or CSV sets from `resources/imports/`. The tools below prepare these files. PDFs are ready to read as downloaded.
 
-`sat-question-bank.json` and `sat-question-bank.csv` each contain the same 2,026 questions from the downloaded question-bank snapshot. The converter skips items whose formatting or answer keys it cannot preserve. To rebuild both files, run:
+`sat-question-bank.json` contains all 3,770 questions with source difficulty ratings. It preserves tables, figures, and equations, and the converter recovers missing structured keys from the source answer explanations. The CSV contains the 945 questions that fit the plain-text format. The local app build embeds the JSON automatically when it is present. To rebuild the files and the local app, run:
 
 ```sh
 npm run convert -- --source sat-question-bank resources/datasets/cb-question-bank-3770.json
+npm run build
 ```
 
 ## Layout

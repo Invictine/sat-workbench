@@ -1,10 +1,10 @@
 import { DIFFICULTIES } from './data.js';
-import { SAT_FORMAT, dueItems, filterPool, normalizeFilters, skillStats, studyDay, studyWeek, topicKey } from './practice.js';
+import { MAX_CUSTOM_QUESTIONS, SAT_FORMAT, dueItems, filterPool, normalizeFilters, skillStats, studyDay, studyWeek, topicKey } from './practice.js';
 
 const titleCase = value => value.charAt(0).toUpperCase() + value.slice(1);
 const letters = ['A', 'B', 'C', 'D'];
 
-export function createPracticeViews({ button, escape, imageMarkup, icon }) {
+export function createPracticeViews({ button, escape, imageMarkup, icon, questionText }) {
   const sectionLabel = section => SAT_FORMAT[section]?.name;
   const option = (value, label, selected) => `<option value="${escape(value)}" ${value === selected ? 'selected' : ''}>${escape(label)}</option>`;
 
@@ -16,19 +16,21 @@ export function createPracticeViews({ button, escape, imageMarkup, icon }) {
       <progress value="${Math.min(done, study.goal)}" max="${study.goal}" aria-label="Daily question goal progress"></progress>
       <form data-study-form="goal" class="goal-form"><label for="study-goal">Questions per day</label><input id="study-goal" name="goal" type="number" min="1" max="500" value="${study.goal}" required><button class="btn secondary small" type="submit">Save goal</button></form></section></div>
       <div class="study-paths">
-        <div><h2>Free-range practice</h2><p>Pick topics and a difficulty. Get feedback as you go.</p>${button(study.session?.mode === 'free' ? 'Resume practice' : 'Set up practice', study.session?.mode === 'free' ? 'study-resume' : 'study-setup', 'primary small')}${study.session?.mode === 'free' ? button('Change filters', 'study-setup', 'ghost small') : ''}</div>
-        <div><h2>Timed sections</h2><p>Work under the SAT time limit with feedback after submission.</p>${button('Choose a section', 'timed-setup', 'secondary small')}</div>
+        <div><h2>Free-range practice</h2><p>Mix topics and difficulty levels for free practice or a custom test.</p>${button(study.session?.mode === 'free' ? 'Resume practice' : 'Choose questions', study.session?.mode === 'free' ? 'study-resume' : 'study-setup', 'primary small')}${study.session?.mode === 'free' ? button('Choose questions', 'study-setup', 'ghost small') : ''}</div>
+        <div><h2>Timed practice</h2><p>Take a module, a section, or a full SAT-length test.</p>${button('Timed practice options', 'timed-setup', 'secondary small')}</div>
         <div><h2>Spaced review</h2><p>Questions due for review <strong data-due-count>${due}</strong></p>${button(study.reviewSession?.item ? 'Resume review' : 'Review due questions', 'study-review', 'secondary small', due || study.reviewSession?.item ? '' : 'disabled')}</div>
       </div></section>`;
   }
 
-  function setup(items, filters) {
+  function setup(items, filters, questionCount = 20) {
     const normalized = normalizeFilters(filters);
-    const { section, topics: selectedTopics, difficulty } = normalized;
+    const { section, topics: selectedTopics, difficulties } = normalized;
     const selected = new Set(selectedTopics);
     const sections = section ? [section] : Object.keys(SAT_FORMAT);
     const matching = filterPool(items, normalized).length;
-    const difficulties = [...DIFFICULTIES, 'unrated'];
+    const maxCount = Math.min(matching, MAX_CUSTOM_QUESTIONS);
+    const count = Math.max(1, Math.min(maxCount, questionCount));
+    const levels = [...DIFFICULTIES, 'unrated'];
     const topicGroups = sections.map(key => {
       const topics = [...new Set(items.filter(item => item.section === key).map(item => item.skill))].sort((a, b) => a.localeCompare(b));
       const checkedCount = topics.filter(topic => selected.has(topicKey(key, topic))).length;
@@ -41,22 +43,25 @@ export function createPracticeViews({ button, escape, imageMarkup, icon }) {
           return `<label class="topic-option"><input type="checkbox" name="topics" value="${escape(value)}" ${selected.has(value) ? 'checked' : ''}><span>${escape(topic)}</span></label>`;
         }).join('')}</div></fieldset>`;
     }).join('');
-    return `<section class="study-page" aria-labelledby="study-title"><div class="study-heading"><h1 id="study-title">Free-range practice</h1><p>Missed questions come back when they’re due. You can keep practicing for as long as you like.</p></div>
+    return `<section class="study-page" aria-labelledby="study-title"><div class="study-heading"><h1 id="study-title">Choose questions</h1><p>Use the same filters for free-range practice or a timed test. Leave a group unchecked to include every option in it.</p></div>
       <form class="study-settings" data-study-form="practice"><div class="study-fields">
       <div class="field"><label for="practice-section">Section</label><select id="practice-section" name="section">${option('', 'Both sections', section)}${Object.entries(SAT_FORMAT).map(([key, format]) => option(key, format.name, section)).join('')}</select></div>
-      <div class="field"><label for="practice-difficulty">Difficulty</label><select id="practice-difficulty" name="difficulty">${option('', 'Any difficulty', difficulty)}${difficulties.map(value => option(value, titleCase(value), difficulty)).join('')}</select></div></div>
-      <p class="study-caption topic-hint">Choose any topics, or leave them all unchecked to practice every topic in the selected section.</p>
+      <fieldset class="topic-group"><legend>Difficulty</legend><div class="topic-options">${levels.map(value => `<label class="topic-option"><input type="checkbox" name="difficulties" value="${value}" ${difficulties.includes(value) ? 'checked' : ''}><span>${titleCase(value)}</span></label>`).join('')}</div></fieldset></div>
+      <p class="study-caption topic-hint">Topics</p>
       <div class="topic-picker" aria-label="Choose topics">${topicGroups}</div>
       <div class="study-settings-footer"><p role="status">${matching ? `${matching} matching ${matching === 1 ? 'question' : 'questions'}` : 'No matches. Choose another topic or difficulty.'}</p>
-      <button type="submit" class="btn primary" ${matching ? '' : 'disabled'}>Start practice</button></div></form></section>`;
+      <button type="submit" name="mode" value="practice" formnovalidate class="btn primary" ${matching ? '' : 'disabled'}>Start practice</button></div>
+      <div class="study-settings-footer"><label class="field" for="practice-question-count">Questions in test<input id="practice-question-count" name="questionCount" type="number" min="1" max="${maxCount || 1}" value="${count}" required ${matching ? '' : 'disabled'}></label>
+      <button type="submit" name="mode" value="generate" class="btn secondary" ${matching ? '' : 'disabled'}>Generate test</button></div></form></section>`;
   }
 
   function timed() {
-    return `<section class="study-page" aria-labelledby="study-title"><div class="study-heading"><h1 id="study-title">Timed sections</h1><p>Take one module or both in order. The timer keeps running when you leave, and answers lock when time runs out.</p></div>
+    return `<section class="study-page" aria-labelledby="study-title"><div class="study-heading"><h1 id="study-title">Timed practice</h1><p>The timer keeps running when you leave, and answers lock when time runs out.</p></div>
       <div class="timed-options">${Object.entries(SAT_FORMAT).map(([section, format]) => `<article class="timed-option"><h2>${format.name}</h2>
       <p>${format.count} questions and ${format.minutes} minutes per module. A full section is ${format.count * 2} questions and ${format.minutes * 2} minutes.</p>
       <div class="actions">${button('One module', 'start-timed', 'secondary', `data-section="${section}" data-count="1" aria-label="One ${format.name} module"`)}${button('Full section', 'start-timed', 'primary', `data-section="${section}" data-count="2" aria-label="Full ${format.name} section"`)}</div></article>`).join('')}</div>
-      <p class="study-caption">Timed sections use original practice questions, fixed modules, and raw scores.</p></section>`;
+      <div class="study-settings-footer"><p>98 questions across four modules with a 10-minute break.</p>${button('Generate full SAT', 'start-full-sat', 'primary')}</div>
+      <p class="study-caption">These tests draw from the built-in bank, use fixed modules, and report raw scores.</p></section>`;
   }
 
   function drill(session, study, due, canSkip, drillMode) {
@@ -66,20 +71,20 @@ export function createPracticeViews({ button, escape, imageMarkup, icon }) {
     const { item, response, checked, correct, mode, answered } = session;
     const { question, section, skill } = item;
     const record = study.records[item.key];
-    const selectedAnswer = question.choices.length ? `${question.answer}. ${question.choices[letters.indexOf(question.answer)]}` : question.answer;
+    const selectedAnswer = question.choices.length ? `${escape(question.answer)}. ${questionText(question, 'choices', letters.indexOf(question.answer))}` : escape(question.answer);
     const done = study.days[studyDay()] ?? 0;
-    return `<section class="study-page drill-page"><div class="study-heading drill-heading"><div><h1>${mode === 'review' ? 'Spaced review' : 'Free-range practice'}</h1><p>${sectionLabel(section)} · ${escape(skill)}${question.difficulty ? ` · ${titleCase(question.difficulty)}` : ''}</p></div>
+    return `<section class="study-page drill-page"><div class="study-heading drill-heading"><div><h1>${mode === 'review' ? 'Spaced review' : 'Free-range practice'}</h1><p>${sectionLabel(section)} · ${escape(skill)} · ${escape(titleCase(question.difficulty || 'unrated'))}</p></div>
       <div class="actions">${section === 'math' ? button(icon('calculator') + '<span>Calculator</span>', 'calculator', 'secondary small') + button(icon('reference') + '<span>Reference</span>', 'reference', 'secondary small') : ''}${button('Finish for now', 'home', 'ghost small')}</div></div>
       <div class="drill-summary"><span>${answered} answered this session</span><span>${done} / ${study.goal} today${mode === 'review' ? ` · ${due} due` : ''}</span></div>
-      <div class="drill-work ${question.passage || question.image ? 'has-context' : ''}">${question.passage || question.image ? `<aside class="drill-context" aria-label="Question context">${question.passage ? `<div class="passage-text">${escape(question.passage)}</div>` : ''}${imageMarkup(question)}</aside>` : ''}
-      <form data-study-form="answer" class="drill-form"><h2 id="drill-prompt" tabindex="-1">${escape(question.prompt)}</h2>
-      ${question.choices.length ? `<fieldset class="drill-choices" aria-labelledby="drill-prompt" ${checked ? 'disabled' : ''}>${question.choices.map((choice, i) => {
+      <div class="drill-work ${question.passage || question.rich?.passage || question.image ? 'has-context' : ''}">${question.passage || question.rich?.passage || question.image ? `<aside class="drill-context" aria-label="Question context">${question.passage || question.rich?.passage ? `<div class="passage-text">${questionText(question, 'passage')}</div>` : ''}${imageMarkup(question)}</aside>` : ''}
+      <form data-study-form="answer" class="drill-form"><h2 id="drill-prompt" tabindex="-1">${questionText(question, 'prompt')}</h2>
+      ${question.choices.length ? `<fieldset class="drill-choices" aria-labelledby="drill-prompt" ${checked ? 'disabled' : ''}>${question.choices.map((_, i) => {
         const letter = letters[i];
         const status = checked && (letter === question.answer ? 'drill-right' : letter === response ? 'drill-wrong' : '');
-        return `<label class="choice ${status || ''}"><input type="radio" name="response" value="${letter}" ${letter === response ? 'checked' : ''} required><span class="letter" aria-hidden="true">${letter}</span><span class="choice-text">${escape(choice)}</span></label>`;
+        return `<label class="choice ${status || ''}"><input type="radio" name="response" value="${letter}" ${letter === response ? 'checked' : ''} required><span class="letter" aria-hidden="true">${letter}</span><span class="choice-text">${questionText(question, 'choices', i)}</span></label>`;
       }).join('')}</fieldset>` : `<label class="field numeric drill-number">Your answer<input name="response" value="${escape(response)}" required maxlength="100" autocomplete="off" spellcheck="false" ${checked ? 'readonly' : ''}></label>`}
-      ${checked ? `<div class="drill-feedback ${correct ? 'drill-right' : 'drill-wrong'}" role="status"><strong>${correct ? 'Correct' : 'Incorrect'}</strong>${correct ? '' : `<p>Correct answer: ${escape(selectedAnswer)}</p>`}
-      ${question.explanation ? `<p>${escape(question.explanation)}</p>` : ''}${record.missed ? `<p class="study-caption">${correct ? `Next review ${escape(new Date(record.due).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}.` : 'This question will be due again in 10 minutes.'}</p>` : ''}</div>` : ''}
+      ${checked ? `<div class="drill-feedback ${correct ? 'drill-right' : 'drill-wrong'}" role="status"><strong>${correct ? 'Correct' : 'Incorrect'}</strong>${correct ? '' : `<div>Correct answer: ${selectedAnswer}</div>`}
+      ${question.explanation || question.rich?.explanation ? `<div>${questionText(question, 'explanation')}</div>` : ''}${record?.missed ? `<p class="study-caption">${correct ? `Next review ${escape(new Date(record.due).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}.` : 'This question will be due again in 10 minutes.'}</p>` : ''}</div>` : ''}
       <div class="actions drill-actions">${checked ? button('Next question', 'study-next', 'primary') : `<button type="submit" class="btn primary">Check answer</button>${mode === 'free' && canSkip ? button('Skip', 'study-next', 'ghost') : ''}`}</div></form></div></section>`;
   }
 

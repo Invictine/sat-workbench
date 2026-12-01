@@ -3,7 +3,8 @@ import { openMathTool, resetMathTools } from './calculator.js';
 import { icon, numericDirections } from './exam-ui.js';
 import { MATH_QUESTIONS } from './math-bank.js';
 import { RW_QUESTIONS } from './rw-bank.js';
-import { dueItems, filterPool, importHistory, nextPracticeItem, normalizeFilters, questionPool, recordAnswer, recordModule, studyDay, studyState, timedExam, topicKey } from './practice.js';
+import { customExam, dueItems, filterPool, importHistory, nextPracticeItem, normalizeFilters, questionPool, recordAnswer, recordModule, studyDay, studyState, timedExam, topicKey } from './practice.js';
+import { createQuestionText } from './question-text.js';
 import { createPracticeViews } from './practice-ui.js';
 import { revealBuilderError } from './builder-ui.js';
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser';
@@ -30,8 +31,11 @@ let accountRequest = 0;
 let transferableGuest;
 const builtIn = { rw: RW_QUESTIONS, math: MATH_QUESTIONS };
 const starterBank = { modules: Object.entries(builtIn).map(([section, questions]) => ({ section, questions })) };
+const defaultBanks = [starterBank, ...__DEFAULT_QUESTION_BANK__];
+const defaultPool = questionPool(defaultBanks);
 let poolCache;
 let studyFilters = study.filters;
+let generatedQuestionCount = 20;
 let drillMode = 'free';
 let replacementExam;
 let view = 'boot';
@@ -75,7 +79,8 @@ const duration = exam => exam.modules.reduce((sum, m) => sum + m.minutes, 0);
 const brand = '<span class="brand-mark" aria-hidden="true">▤</span><span class="brand-name">Module<span class="brand-period">.</span></span>';
 const button = (label, action, cls = 'secondary', extra = '') =>
   `<button type="button" class="btn ${cls}" data-action="${action}" ${extra}>${label}</button>`;
-const studyViews = createPracticeViews({ button, escape, imageMarkup, icon });
+const questionText = createQuestionText(escape);
+const studyViews = createPracticeViews({ button, escape, imageMarkup, icon, questionText });
 const accountButton = () => authAvailable ? button(account ? 'Account' : 'Sign in', 'account', 'secondary small account-button') : '';
 const shell = content => `<header class="shell-header"><div class="shell-inner">
   <button type="button" class="brand" data-action="home" aria-label="Module home">${brand}</button>
@@ -115,7 +120,9 @@ function home() {
 
 function studyPool() {
   if (poolCache?.exams !== exams || poolCache.history !== history) {
-    poolCache = { exams, history, items: questionPool([starterBank, ...exams, ...history.map(item => item.exam)]) };
+    poolCache = { exams, history, items: exams.length || history.length
+      ? questionPool([...defaultBanks, ...exams, ...history.map(item => item.exam)])
+      : defaultPool };
   }
   return poolCache.items;
 }
@@ -672,24 +679,28 @@ function testPage() {
   const flagged = Boolean(flags()[key]);
   const isMC = q.choices.length > 0;
   const isNumericMath = m.section === 'math' && !isMC;
-  const visual = m.section === 'rw' || isNumericMath || q.passage || q.image;
+  const visual = m.section === 'rw' || isNumericMath || q.passage || q.rich?.passage || q.image;
+  const passage = q.rich?.passage
+    ? `<div class="passage-text">${questionText(q, 'passage')}</div>`
+    : `<div class="passage-text" data-annotate="passage">${annotatedText(q.passage, 'passage')}</div>`;
   const displayedSplit = Math.min(75, splitPosition + (notesOpen ? 17 : 0));
   return `<div class="exam-shell">${testHeader(false)}
     <main id="main-content" class="test-main ${visual ? '' : 'no-passage'}" style="--split:${displayedSplit}%">
     ${visual ? `<section class="test-passage" id="passage-panel" aria-label="Question context"><div class="passage-content">
-      ${isNumericMath ? numericDirections : `<div class="passage-text" data-annotate="passage">${annotatedText(q.passage, 'passage')}</div>${imageMarkup(q)}`}
+      ${isNumericMath ? numericDirections : passage + imageMarkup(q)}
       </div>${notesOpen ? notesPane() : ''}</section>
       <button type="button" class="split-handle" role="separator" aria-label="Resize reading and question panels" aria-controls="passage-panel" aria-orientation="vertical" aria-valuemin="${notesOpen ? 42 : 25}" aria-valuemax="75" aria-valuenow="${displayedSplit}">${icon('split')}</button>` : ''}
     <section class="test-question" aria-label="Question ${key + 1}"><div class="question-bar"><span class="number-tag">${key + 1}</span>
     ${button(icon('bookmark') + '<span>Mark for Review</span>', 'flag', 'flag-button', `aria-pressed="${flagged}"`)}
     ${isMC ? button(icon('eliminator'), 'elimination', 'eliminate-toggle', `aria-label="Toggle option eliminator" aria-pressed="${eliminating}"`) : ''}</div>
-    ${isNumericMath ? `<div class="passage-text" data-annotate="passage">${annotatedText(q.passage, 'passage')}</div>${imageMarkup(q)}` : ''}
-    <h1 class="prompt" data-annotate="prompt">${annotatedText(q.prompt, 'prompt')}</h1>
-    ${isMC ? `<div class="choice-list" role="group" aria-label="Answer choices">${q.choices.map((choice, i) => {
+    ${isNumericMath ? passage + imageMarkup(q) : ''}
+    ${q.rich?.prompt ? `<div class="prompt" role="heading" aria-level="1">${questionText(q, 'prompt')}</div>`
+      : `<h1 class="prompt" data-annotate="prompt">${annotatedText(q.prompt, 'prompt')}</h1>`}
+    ${isMC ? `<div class="choice-list" role="group" aria-label="Answer choices">${q.choices.map((_, i) => {
       const letter = letters[i];
       const removed = Boolean(crossed()[key]?.[letter]);
       return `<div class="choice-row ${removed ? 'crossed' : ''}">
-        ${button(`<span class="letter">${letter}</span><span class="choice-text">${escape(choice)}</span>`, 'choose', `choice ${selected === letter ? 'selected' : ''}`,
+        ${button(`<span class="letter">${letter}</span><span class="choice-text">${questionText(q, 'choices', i)}</span>`, 'choose', `choice ${selected === letter ? 'selected' : ''}`,
           `data-letter="${letter}" aria-pressed="${selected === letter}" ${removed ? 'disabled' : ''}`)}
         ${eliminating ? button(removed ? 'Undo' : `<span class="eliminate-letter">${letter}</span>`, 'cross', `eliminate ${removed ? 'undo' : ''}`, `data-letter="${letter}" aria-label="${removed ? 'Restore' : 'Eliminate'} choice ${letter}"`) : ''}</div>`;
     }).join('')}</div>` : `<label class="field numeric"><span class="sr-only">Your answer</span><input autocomplete="off" spellcheck="false" id="numeric-answer" value="${escape(selected)}" maxlength="100" aria-describedby="numeric-hint">
@@ -740,19 +751,20 @@ function reviewResults() {
     <label class="field">Filter<select id="result-filter"><option value="all">All questions</option><option value="missed" ${resultFilter === 'missed' ? 'selected' : ''}>Missed or skipped</option>${sections.map(section =>
       `<option value="${section}" ${resultFilter === section ? 'selected' : ''}>${sectionName[section]}</option>`).join('')}</select></label></div>
     <div class="review-list">${filtered.length ? filtered.map(({ q, m, mi, qi, response, correct: right }) => {
-      const answer = value => q.choices.length && letters.includes(value) ? value + '. ' + q.choices[letters.indexOf(value)] : value;
-      return `<details class="review-item"><summary><span>Module ${mi + 1} · Q${qi + 1} · ${escape(q.skill || sectionName[m.section])}</span><span class="badge ${right ? 'correct' : 'incorrect'}">${right ? 'Correct' : response ? 'Incorrect' : 'Skipped'}</span></summary>
-      <div class="review-content">${q.passage ? `<p class="passage-text">${escape(q.passage)}</p>` : ''}${imageMarkup(q)}
-      <p class="prompt">${escape(q.prompt)}</p>${q.choices.length ? `<ol type="A">${q.choices.map(c => `<li>${escape(c)}</li>`).join('')}</ol>` : ''}
-      <p><strong>Your answer:</strong> ${escape(response ? answer(response) : 'Skipped')}<br><strong>Correct answer:</strong> ${escape(answer(q.answer))}</p>
-      ${q.explanation ? `<p class="passage-text">${escape(q.explanation)}</p>` : ''}</div></details>`;
+      const answer = value => q.choices.length && letters.includes(value)
+        ? `${value}. ${questionText(q, 'choices', letters.indexOf(value))}` : escape(value);
+      return `<details class="review-item"><summary><span>Module ${mi + 1} · Q${qi + 1} · ${escape(q.skill || sectionName[m.section])}${q.difficulty ? ` · <span class="question-difficulty">${escape(q.difficulty)}</span>` : ''}</span><span class="badge ${right ? 'correct' : 'incorrect'}">${right ? 'Correct' : response ? 'Incorrect' : 'Skipped'}</span></summary>
+      <div class="review-content">${q.passage || q.rich?.passage ? `<div class="passage-text">${questionText(q, 'passage')}</div>` : ''}${imageMarkup(q)}
+      <div class="prompt">${questionText(q, 'prompt')}</div>${q.choices.length ? `<ol type="A">${q.choices.map((_, i) => `<li>${questionText(q, 'choices', i)}</li>`).join('')}</ol>` : ''}
+      <div><strong>Your answer:</strong> ${response ? answer(response) : 'Skipped'}</div><div><strong>Correct answer:</strong> ${answer(q.answer)}</div>
+      ${q.explanation || q.rich?.explanation ? `<div class="passage-text">${questionText(q, 'explanation')}</div>` : ''}</div></details>`;
     }).join('') : '<p class="notice">No questions match this filter.</p>'}</div></section>`);
 }
 
 
 const views = {
   home, builder, ready, break: breakPage, test: testPage, 'module-review': reviewModule, results: reviewResults,
-  'study-setup': () => libraryFrame(studyViews.setup(studyPool(), studyFilters)),
+  'study-setup': () => libraryFrame(studyViews.setup(studyPool(), studyFilters, generatedQuestionCount)),
   'timed-setup': () => libraryFrame(studyViews.timed()),
   drill: () => libraryFrame(studyViews.drill(drillSession(), study, dueItems(studyPool(), study.records).length, drillMode === 'free' && drillPool().length > 1, drillMode)),
   progress: () => libraryFrame(studyViews.progress(study, studyPool())),
@@ -867,8 +879,15 @@ app.addEventListener('click', event => {
     case 'timed-setup': show('timed-setup'); break;
     case 'start-timed': {
       const { section, count } = trigger.dataset;
-      const exam = timedExam(section, Number(count), builtIn[section], makeId());
+      const exam = timedExam(section, Number(count), defaultPool.filter(item => item.section === section).map(item => item.question), makeId());
       if (exam) startExam(exam);
+      break;
+    }
+    case 'start-full-sat': {
+      const id = makeId();
+      const rw = timedExam('rw', 2, defaultPool.filter(item => item.section === 'rw').map(item => item.question), id);
+      const math = timedExam('math', 2, defaultPool.filter(item => item.section === 'math').map(item => item.question), id);
+      if (rw && math) startExam({ id, title: 'Full SAT practice test', breakMinutes: 10, modules: [...rw.modules, ...math.modules] });
       break;
     }
     case 'study-setup': openStudySetup(study.filters); break;
@@ -1010,19 +1029,33 @@ app.addEventListener('input', event => {
   if (field === 'title') draft.title = el.value;
   else if (field === 'breakMinutes') draft.breakMinutes = el.value;
   else if (field === 'minutes') activeModule().minutes = el.value;
-  else if (field.startsWith('choice')) activeQuestion().choices[Number(field.slice(6))] = el.value;
-  else activeQuestion()[field] = el.value;
+  else {
+    const question = activeQuestion();
+    if (field.startsWith('choice')) {
+      const index = Number(field.slice(6));
+      question.choices[index] = el.value;
+      if (question.rich?.choices) question.rich.choices[index] = null;
+    } else {
+      question[field] = el.value;
+      if (question.rich) delete question.rich[field];
+    }
+  }
 });
 
 app.addEventListener('change', event => {
   const el = event.target;
   const practiceForm = el.closest('[data-study-form="practice"]');
   if (practiceForm) {
+    if (el.name === 'questionCount') {
+      if (el.validity.valid) generatedQuestionCount = el.valueAsNumber;
+      return;
+    }
     if (el.name === 'topics') updateTopics(practiceForm);
+    else if (el.name === 'difficulties') studyFilters.difficulties = new FormData(practiceForm).getAll('difficulties');
     else studyFilters[el.name] = el.value;
     show('study-setup');
-    const control = el.name === 'topics'
-      ? [...app.querySelectorAll('input[name="topics"]')].find(input => input.value === el.value)
+    const control = el.type === 'checkbox'
+      ? [...app.querySelectorAll(`input[name="${el.name}"]`)].find(input => input.value === el.value)
       : app.querySelector(`[data-study-form="practice"] select[name="${el.name}"]`);
     control?.focus({ preventScroll: true });
     return;
@@ -1040,6 +1073,7 @@ app.addEventListener('change', event => {
     if (field === 'type') {
       activeQuestion().choices = el.value === 'mc' ? ['', '', '', ''] : [];
       activeQuestion().answer = '';
+      if (activeQuestion().rich) delete activeQuestion().rich.choices;
     }
     show('builder');
     app.querySelector(`select[data-field="${field}"]`)?.focus();
@@ -1068,7 +1102,17 @@ app.addEventListener('submit', event => {
     announce(`Daily goal saved. ${goal} questions per day.`);
   }
   if (kind === 'practice') {
-    if (filterPool(studyPool(), studyFilters).length) startDrill('free', studyFilters);
+    const matching = filterPool(studyPool(), studyFilters);
+    if (event.submitter?.value === 'generate') {
+      const requested = Number(fields.get('questionCount'));
+      const exam = customExam(matching, requested, makeId());
+      if (!exam) return;
+      generatedQuestionCount = requested;
+      study.filters = studyFilters;
+      exams = [...exams, exam];
+      save();
+      startExam(exam);
+    } else if (matching.length) startDrill('free', studyFilters);
   }
   if (kind === 'answer') {
     const session = drillSession();

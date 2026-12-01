@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseDelimited } from './lib/delimited.mjs';
 import { dedupeKey, normalizeRecord, solveChoiceAnswer, normalizeChoices } from './lib/question-normalizer.mjs';
+import { readQuestionBankRecord } from './lib/college-board-bank.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_IMPORTS = path.join(ROOT, 'resources', 'imports');
@@ -46,48 +47,6 @@ function flattenExam(exam, rows) {
   for (const module of exam.modules) {
     for (const question of module.questions ?? []) rows.push({ raw: question, section: cell(module.section) || cell(exam.section), minutes: module.minutes });
   }
-}
-
-function questionBankText(value) {
-  return cell(value)
-    .replace(/<span\b[^>]*class=["']sr-only["'][^>]*>[\s\S]*?<\/span>/gi, '')
-    .replace(/<math\b[^>]*>([\s\S]*?)<\/math>/gi, (element, body) =>
-      /<\/?(?!mrow\b|mn\b|mi\b|mo\b)[a-z]/i.test(body) ? element
-        : body.replace(/<[^>]+>/g, '').replace(/\s+/g, ''))
-    .replace(/<\/(?:p|li|div|h[1-6])\s*>|<br\s*\/?>/gi, '\n')
-    .replace(/<\/?(?:p|div|span|strong|em|b|i|ol|ul|li|h[1-6])\b[^>]*>/gi, '')
-    .trim();
-}
-
-function readQuestionBankRecord(record) {
-  const { content } = record;
-  const legacyAnswer = content.answer;
-  if (content.item_id && legacyAnswer?.style !== 'Multiple Choice') {
-    return { error: 'legacy item has no structured answer key' };
-  }
-  const options = Array.isArray(content.answerOptions) ? content.answerOptions : [];
-  const prompt = questionBankText(content.stem ?? content.prompt);
-  const passage = questionBankText(content.stimulus ?? content.body);
-  const choices = legacyAnswer
-    ? ['a', 'b', 'c', 'd'].map(letter => questionBankText(legacyAnswer.choices?.[letter]?.body))
-    : options.map(option => questionBankText(option.content));
-  const explanation = questionBankText(content.rationale ?? legacyAnswer?.rationale);
-  if ([prompt, passage, ...choices].some(value => /<\/?[a-z][^>]*>/i.test(value))) {
-    return { error: 'question requires markup beyond plain text' };
-  }
-  const keys = Array.isArray(content.keys) ? content.keys : [];
-  const matches = options.flatMap((option, index) => keys.includes(option.id) ? ['ABCD'[index]] : []);
-  const answer = legacyAnswer ? cell(legacyAnswer.correct_choice).toUpperCase()
-    : content.type === 'mcq' && keys.length === 1 && matches.length === 1
-    ? matches[0]
-    : content.type === 'spr' ? keys.join(', ') : '';
-  return { questionBank: true, raw: {
-    prompt, passage, choices, answer,
-    explanation: /<\/?[a-z][^>]*>/i.test(explanation) ? '' : explanation,
-    section: ['INI', 'CAS', 'EOI', 'SEC'].includes(record.primary_class_cd) ? 'rw' : 'math',
-    skill: record.primary_class_cd_desc,
-    difficulty: record.difficulty,
-  } };
 }
 
 function readJson(data) {
@@ -177,13 +136,12 @@ async function convert(options) {
       if (result.error) {
         report.dropped++;
         report.reasons.set(result.error, (report.reasons.get(result.error) ?? 0) + 1);
-        if (report.drops.length < 20) report.drops.push(`${path.basename(file)}: ${result.error}`);
+        if (report.drops.length < 20) report.drops.push(`${path.basename(file)}${item.id ? ` (${item.id})` : ''}: ${result.error}`);
         continue;
       }
-      const { passage, prompt, choices, answer } = result.question;
-      const key = dedupeKey(item.questionBank
-        ? JSON.stringify([result.section, passage ?? '', prompt, choices, answer])
-        : prompt);
+      if (item.id) result.question.id = item.id;
+      if (item.rich) result.question.rich = item.rich;
+      const key = item.questionBank ? item.id : dedupeKey(result.question.prompt);
       if (seen.has(key)) { report.deduped++; continue; }
       seen.add(key);
       report.converted++;
@@ -208,6 +166,7 @@ async function convert(options) {
     const moduleNumber = (moduleNumbers.get(module.section) ?? 0) + 1;
     moduleNumbers.set(module.section, moduleNumber);
     for (const question of module.questions) {
+      if (question.rich) continue;
       const choices = [...question.choices, '', '', '', ''].slice(0, 4);
       lines.push([module.section, moduleNumber, module.minutes, question.prompt, question.answer, ...choices,
         question.passage ?? '', question.explanation ?? '', question.skill ?? '', question.difficulty ?? ''].map(csvCell).join(','));
@@ -223,7 +182,7 @@ async function convert(options) {
   for (const [reason, count] of [...report.reasons].sort((a, b) => b[1] - a[1])) console.log(`  - ${reason} (${count})`);
   if (report.drops.length) console.log(`Examples:\n  ${report.drops.join('\n  ')}`);
   console.log(`\nWrote ${jsonPath} (${report.converted} questions, ${modules.length} modules)`);
-  console.log(`Wrote ${csvPath}`);
+  console.log(`Wrote ${csvPath} (${lines.length - 1} plain-text questions; use JSON for rich content)`);
   return { exam, jsonPath, csvPath, report };
 }
 

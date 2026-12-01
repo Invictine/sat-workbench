@@ -14,8 +14,9 @@ The workbench uses fixed, author-defined modules and reports raw results. Its te
 
 ## Daily practice
 
-- **Timed sections** has one- and two-module options for Reading and Writing (27 questions in 32 minutes per module) and Math (22 questions in 35 minutes per module). Timed sections use the original built-in bank and hold feedback until submission.
-- **Free-range practice** draws from the built-in bank and your imported exams. Pick one or both sections, select any combination of topics, and set a difficulty. Leave topics unchecked to practice every topic in the selected section. Questions without a difficulty tag appear under Unrated.
+- **Free-range practice** draws from the built-in bank and your imported exams. From **Choose questions**, select one or both sections and any mix of topics and difficulty levels. Leave a group unchecked to include all its options. Imported questions without a difficulty tag appear under Unrated.
+- **Generate test** uses the same filters to create a timed test of up to 98 unique questions and adds it to **Your Tests**.
+- **Timed practice** can generate one module, a full section, or a four-module SAT-length test from the built-in bank. Reading and Writing has 27 questions in 32 minutes per module. Math has 22 questions in 35 minutes per module.
 - **Spaced review** brings a missed answer back after 10 minutes. Successful reviews extend the interval to 1, 3, 7, 14, 30, and then 60 days. Miss it again and the interval resets. Due items also take priority in matching free-range practice.
 - **Daily goal and progress** count checked practice answers and submitted exam answers, including reviews. Topic accuracy uses the first answer to each unique question. The goal resets each day using the browser’s local date.
 
@@ -36,6 +37,8 @@ npm run build
 ```
 
 Open `dist/index.html` in a browser. The build is a standalone file. Question data, attempts, and results live in the browser's storage for that copy of Module. Use the exam editor's JSON export to move a test to another device. Desmos and externally hosted question images require internet access.
+
+The local build automatically includes the [downloaded 3,770-question bank](resources/README.md) when its generated JSON file is present. No import step is needed in the app. The `--public` build used by Wrangler includes the original Workbench questions.
 
 ## Deploy to Cloudflare Workers
 
