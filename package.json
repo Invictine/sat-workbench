@@ -5,7 +5,10 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "download": "node tools/download.mjs",
+    "convert": "node tools/convert.mjs",
+    "pdf": "node tools/pdf-extract.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
@@ -14,6 +17,7 @@
   "dependencies": {
     "@clerk/backend": "^3.33.1",
     "@simplewebauthn/browser": "^14.0.0",
-    "@simplewebauthn/server": "^14.1.0"
+    "@simplewebauthn/server": "^14.1.0",
+    "pdfjs-dist": "^4.10.38"
   }
 }
