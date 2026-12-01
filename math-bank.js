@@ -1,5 +1,5 @@
 // Original starter bank for digital SAT Math practice. Keep IDs stable when editing.
-export const MATH_QUESTIONS = [
+const MATH_QUESTIONS_WITHOUT_RATIONALES = [
   // Algebra — easy
   { id: 'math-alg-e-001', skill: 'Algebra', difficulty: 'easy', prompt: 'If 4x - 7 = 21, what is the value of x?', choices: [], answer: '7', explanation: 'Add 7 to both sides to get 4x = 28, then divide by 4.' },
   { id: 'math-alg-e-002', skill: 'Algebra', difficulty: 'easy', prompt: 'Which equation represents the line with slope 3 and y-intercept -2?', choices: ["y = -2x + 3","y = -3x - 2","y = 3x + 2","y = 3x - 2"], answer: 'D', explanation: 'Slope-intercept form is y = mx + b; here m = 3 and b = -2.' },
@@ -70,3 +70,57 @@ export const MATH_QUESTIONS = [
   { id: 'math-adv-m-005', skill: 'Advanced Math', difficulty: 'medium', prompt: 'If √(3x + 1) = x − 1, what is the value of x?', choices: ["0","4","1","5"], answer: 'D', explanation: 'Since x − 1 is nonnegative, x ≥ 1. Squaring and simplifying gives x(x − 5) = 0. Only x = 5 is in the domain, and it satisfies the original equation.' },
   { id: 'math-adv-h-005', skill: 'Advanced Math', difficulty: 'hard', prompt: 'The function f is defined by f(x) = abˣ, where a and b are positive constants. If f(2) = 12 and f(5) = 96, what is f(0)?', choices: [], answer: '3', explanation: 'Dividing the two values gives b³ = 8, so b = 2. Then a(2²) = 12, which gives f(0) = a = 3.' },
 ];
+
+// Empty entries mark correct choices; each item's explanation supplies that rationale.
+const DISTRACTOR_RATIONALES = {
+  'math-alg-e-002': ['Confuses slope with the y-intercept, placing −2 on x and 3 as the constant.','Uses −3 as the slope instead of the given positive slope 3.','Reverses the sign of the y-intercept.',''],
+  'math-alg-e-003': ['Swaps the fixed fee and per-class charge.','Uses the number of classes as the multiplier on the fixed joining fee and subtracts the per-class charge.','','Multiplies the sum of both charges by the number of classes.'],
+  'math-alg-m-001': ['Finds x = 3 but reports x + 1 instead of y = 2x + 1.','Finds x = 3 but reports 2x − 1.','Reports the constant 10 from the second equation as y.',''],
+  'math-alg-m-002': ['Finds the per-mile rate, 2, rather than the fixed fee.','','Uses the difference in total fares as the fixed fee.','Subtracts the 10-mile variable charge from the 4-mile fare.'],
+  'math-alg-m-003': ['Confuses the −2x term after expansion with k.','Treats the constant −10 as positive.','Cancels the constants without preserving the −10 on the left side.',''],
+  'math-alg-h-001': ['Adds the coefficients or constants incorrectly when combining x and y.','Finds x = 4 but reports x alone rather than x + y.','','Adds x and y using an incorrect substitution value.'],
+  'math-alg-h-002': ['Uses the original slope 4/3 instead of its negative reciprocal, then substitutes the point.','Uses a negative slope with the wrong magnitude and an incorrect intercept.','Uses the reciprocal 3/4 but forgets to make the slope negative for perpendicular lines.',''],
+  'math-alg-h-003': ['Makes the second equation three times the first in x but not in y.','','Sets a equal to the coefficient 9 without accounting for the factor of 3.','Uses the second equation’s x coefficient as a.'],
+  'math-adv-e-001': ['Evaluates only 4² and omits the −3(4) term.','','Uses 3x instead of 3 times x, then subtracts from 16.','Adds 3x to x² instead of subtracting it.'],
+  'math-adv-e-002': ['Omits both cross-products and keeps only x² and 5(−2).','Adds 5 and −2 as though they were the constant product.','','Reverses the sign of one cross-product, giving the wrong x coefficient.'],
+  'math-adv-e-003': ['Reports 49, the square, rather than a value whose square is 49.','Chooses the negative root despite the condition x > 0.','Does not satisfy x² = 49.',''],
+  'math-adv-m-001': ['Uses the horizontal shift’s value instead of the function’s minimum output.','','Assumes the squared term can make the whole function zero, ignoring the +5.','Uses the coefficient 2 as the minimum instead of minimizing the squared expression.'],
+  'math-adv-m-002': ['','Substitutes x = 3 but does not solve 9 − 21 + c = 0 correctly.','Uses 3² + 7(3), changing the sign of the linear term.','Moves the constant terms with the wrong sign.'],
+  'math-adv-m-003': ['Reads 1.08 as a 108% increase, rather than a total multiplier of 108% of the prior value.','Confuses the growth multiplier with the starting value 600.','','Treats the multiplier as an absolute number of individuals added each year.'],
+  'math-adv-h-001': ['','Substitutes 2 but mishandles the 4a term or final division.','Sets the factor x − 2 equal to zero and reports x rather than finding a.','Uses the constant term as a.'],
+  'math-adv-h-002': ['Uses b = 4 from √16, overlooking that the discriminant requires b² = 64.','Uses 2√(4·16) instead of 2√(1·16) when setting the discriminant to zero.','Uses the constant 16 as b.',''],
+  'math-adv-h-003': ['Treats the canceled expression as x, omitting the +3.','','Gets the sign of the factorization wrong; x² − 9 = (x − 3)(x + 3).','Uses 9, the constant in the numerator, as k.'],
+  'math-data-e-001': ['Uses the 10-notebook increase as the percent rather than dividing by Monday’s 40.','','Divides by Tuesday’s 50 instead of the starting value 40.','Reports Tuesday sales as a percentage of Monday sales, not the percent increase.'],
+  'math-data-e-002': ['Uses water as the numerator instead of juice.','Uses the amount of water as the denominator rather than the total mixture.','','Reverses the part-to-whole ratio.'],
+  'math-data-e-003': ['Averages the two middle values even though the ordered set has five values.','Chooses the largest value rather than the middle (third) value.','','Chooses the fourth value rather than the middle (third) value.'],
+  'math-data-m-001': ['Uses an incorrect sample proportion when scaling to 500 students.','Scales 28/80 by an incorrect factor or rounds before multiplying.','','Uses 28% instead of the sample proportion 28/80.'],
+  'math-data-m-002': ['','Uses 0.06 grams per milliliter instead of 12/300 = 0.04.','Uses 12/300 as though it were 12/375, reducing the scale factor.','Multiplies the concentration by an incorrect volume ratio.'],
+  'math-data-m-003': ['Adds 24 to the original mean instead of adding 4.','Adds 6, the number of data values, to the mean.','Leaves the mean unchanged even though every value rises by 4.',''],
+  'math-data-h-001': ['Averages the two speeds without accounting for the time spent at each speed.','Divides total distance by an incorrect total time.','Uses the average of the speeds with an arithmetic error.',''],
+  'math-data-h-002': ['','Rounds 270/500 = 0.54 to one-half instead of giving the exact fraction.','Uses only one survey or a denominator that does not include all 500 people.','Combines the counts but divides by the wrong total.'],
+  'math-data-h-003': ['Extends the model with an incorrect slope or step size.','','Uses a slope other than (76 − 52)/(14 − 6) = 3.','Adds the x change to the predicted y value without multiplying by the slope.'],
+  'math-geo-e-001': ['Adds the side lengths instead of multiplying for area.','Doubles the correct area.','','Uses the perimeter formula and reports the sum of the side lengths.'],
+  'math-geo-e-002': ['','Uses the radius, 5, as the diameter and omits the factor 2.','Uses 2πd instead of 2πr.','Calculates πr², which is area rather than circumference.'],
+  'math-geo-e-003': ['Uses a non-right-triangle estimate instead of applying a² + b² = c².','','Uses the sum of the leg lengths as the hypotenuse.','Adds 6 and 8 and then subtracts rather than taking the square root of 6² + 8².'],
+  'math-geo-m-001': ['','Solves 42 = 6h but doubles rather than divides by 6.','Uses the base itself as the height.','Uses area = base × height and omits the one-half factor.'],
+  'math-geo-m-002': ['Uses adjacent over hypotenuse rather than opposite over hypotenuse.','','Inverts opposite and hypotenuse.','Uses an incorrect side ratio with hypotenuse as the numerator.'],
+  'math-geo-m-003': ['Uses a scale factor of 1.8 instead of 9/6 = 1.5.','Applies 1.5 to 9 rather than to the smaller triangle’s side 10.','','Uses an incorrect scale factor for corresponding sides.'],
+  'math-geo-h-001': ['','Uses the radius rather than radius squared on the right side.','Reverses the signs of both center coordinates in the equation.','Both reverses the center signs and uses the radius rather than its square.'],
+  'math-geo-h-002': ['','Subtracts 5 from 13 instead of using the Pythagorean theorem.','Uses a leg sum or an incorrect subtraction instead of √(13² − 5²).','Adds the leg lengths instead of using the Pythagorean theorem.'],
+  'math-geo-h-003': ['Uses the cylinder formula but doubles the correct result.','Uses the cone factor of one-third for a cylinder.','Uses r × h and omits π and the second radius factor.',''],
+  'math-alg-h-004': ['Solves for student tickets or substitutes the wrong ticket price.','Uses the total ticket count as the adult count.','Uses an incorrect revenue equation or subtracts the ticket-price difference incorrectly.',''],
+  'math-adv-e-004': ['Factors out 3 but fails to factor x from the second term.','','Does not factor the common factor 3 from both terms.','Expands a shifted square rather than factoring the original expression.'],
+  'math-adv-m-004': ['Leaves the constant unchanged and does not compensate for completing the square.','','Adds 4 to the constant instead of subtracting 4 after adding it inside the square.','Uses the negative of the completed-square constant with an incorrect magnitude.'],
+  'math-adv-h-004': ['','Uses b/a instead of −b/a when applying the sum-of-roots formula.','Confuses the sum of roots, −b/a, with the product or constant term.','Uses c/a, the product of roots, instead of −b/a.'],
+  'math-data-e-004': ['Uses 60% without reducing 18/24 correctly.','Converts 18/24 to a percent using an incorrect denominator.','','Uses the wrong conversion from 3/4 to percent.'],
+  'math-data-h-004': ['','Finds the change in total but divides by the wrong count or uses an incorrect mean difference.','Finds the new total but does not subtract the original sum.','Uses the original five-value total as the new total.'],
+  'math-geo-m-004': ['','Uses the longer leg, 7√3, rather than the side opposite the 30° angle.','Uses the hypotenuse itself as the side opposite 30°.','Uses the longer leg ratio from a 30-60-90 triangle for the short leg.'],
+  'math-geo-h-004': ['','Adds 3 and 12 to get a diagonal estimate without using all three squared dimensions.','Adds the three dimensions instead of taking the square root of their squared sum.','Uses an incorrect combination of squared dimensions for the space diagonal.'],
+  'math-alg-h-005': ['Uses the wrong constant when rearranging the inequality.','Solves for the cutoff with an incorrect coefficient of x.','','Uses the constant −3 without distributing it to both terms inside the parentheses.'],
+  'math-adv-m-005': ['Violates the original equation’s domain: x − 1 must be nonnegative, and x = 0 does not satisfy it.','May arise from squaring but does not satisfy the original equation.','Does not satisfy √(3x + 1) = x − 1.',''],
+};
+
+export const MATH_QUESTIONS = MATH_QUESTIONS_WITHOUT_RATIONALES.map(question => ({
+  ...question,
+  ...(DISTRACTOR_RATIONALES[question.id] ? { rationales: DISTRACTOR_RATIONALES[question.id] } : {}),
+}));

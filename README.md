@@ -8,15 +8,17 @@ Standardized exam preparation requires realistic simulation paired with immediat
 
 ## Take or build an exam
 
-Open the sample exam to try the testing interface. Choose **Create test** to write your own questions, or **Import questions** to load a CSV or JSON question set. Set module timing in the editor and export the test as JSON to reuse it elsewhere.
+Open **Test Preview** to explore 12 untimed questions and try the exam tools. **Full-length SAT** starts a 98-question practice test with 134 minutes of testing and a 10-minute break at standard timing. Each section’s second module adapts to the first module’s scored answers. The practice setup offers extended time, extra or longer breaks, and read aloud. Choose **Pause practice** from **More** to save your time and return later.
 
-The workbench uses fixed, author-defined modules and reports raw results. Its testing layout is inspired by Bluebook; it is independent practice software and does not provide official SAT scoring.
+Use **Eliminate** beside **Mark for Review** during an exam or **Eliminate choices** in drills. Click a letter’s separate elimination control to cross it out and **Undo** to restore it. **More → Keyboard shortcuts** lists navigation, elimination, and tool commands. **Highlights & Notes** supports both text selection and a keyboard-operated text picker. Select a question figure to enlarge it.
+
+Adaptive tests show a Workbench estimate on the 200–800 section and 400–1600 total scales. The estimate uses weighted accuracy and an adjustment for the difficulty of the second module. Two pretest items per module are excluded from the estimate. Module’s method is independent of College Board scoring. Results include performance by domain, answer review, a downloadable HTML report, and follow-up questions in the weakest areas. Custom tests report raw results.
 
 ## Daily practice
 
 - **Free-range practice** draws from the built-in bank and your imported exams. From **Choose questions**, select one or both sections and any mix of topics and difficulty levels. Leave a group unchecked to include all its options. Imported questions without a difficulty tag appear under Unrated.
 - **Generate test** uses the same filters to create a timed test of up to 98 unique questions and adds it to **Your Tests**.
-- **Timed practice** can generate one module, a full section, or a four-module SAT-length test from the built-in bank. Reading and Writing has 27 questions in 32 minutes per module. Math has 22 questions in 35 minutes per module.
+- **Timed practice** can generate one module or a two-module adaptive section. Reading and Writing has 27 questions in 32 minutes per module. Math has 22 questions in 35 minutes per module. The original bank includes 212 questions across the eight SAT content domains.
 - **Spaced review** brings a missed answer back after 10 minutes. Successful reviews extend the interval to 1, 3, 7, 14, 30, and then 60 days. Miss it again and the interval resets. Due items also take priority in matching free-range practice.
 - **Daily goal and progress** count checked practice answers and submitted exam answers, including reviews. Topic accuracy uses the first answer to each unique question. The goal resets each day using the browser’s local date.
 
@@ -52,6 +54,8 @@ For a public Clerk deployment, [set up a Clerk production instance](https://cler
 
 Use **Import questions** to upload or paste CSV or JSON. Module includes a sample exam and a downloadable CSV template. In the editor, set the order and timing of the modules, edit individual questions, and choose whether to include a break between Reading and Writing and Math.
 
+To convert material from a PDF, run `node tools/pdf-extract.mjs source.pdf`. Review the generated `.candidates.json` and prepare a separate CSV with the header `source,module,number,answer`. Match `source` to the candidate file’s `source` value. Run `node tools/pdf-import.mjs --section math --module 1 reviewed.candidates.json keys.csv` and upload the resulting JSON or CSV. [PDF pipeline and examples](resources/README.md)
+
 The CSV fields `section,module,minutes,prompt,answer` are required. Use `rw` or `math` for section. Put all four choices in `a,b,c,d` and use a letter A–D for the key. For numeric responses, leave all four choice columns blank and give a decimal, integer, or fraction as the key. You can quote a comma-separated list of accepted numeric values. Optional columns include `passage,explanation,skill,difficulty,image,imageAlt,title`. Difficulty accepts `easy`, `medium`, or `hard`. A module can have any positive number of questions. Rows for each module share the same duration, in minutes.
 
 JSON exported from the exam editor is directly re-importable. For hand-authored JSON, use this shape.
@@ -78,5 +82,7 @@ JSON exported from the exam editor is directly re-importable. For hand-authored 
   ]
 }
 ```
+
+For multiple-choice questions, supply an optional `rationales` array with one explanation per choice in A–D order.
 
 The standard SAT format uses two 32-minute Reading and Writing modules, two 35-minute Math modules, and a 10-minute break between the sections. The official test also uses adaptive routing and scaled scoring. See [College Board's SAT structure](https://satsuite.collegeboard.org/sat/whats-on-the-test/structure). Math opens the [Desmos College Board testing calculator](https://www.desmos.com/testing/collegeboard/graphing).

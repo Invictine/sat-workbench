@@ -52,9 +52,18 @@ npm run build
    npm run pdf                                # scans official-practice-tests, third-party, answer-keys
    ```
 
-   Writes `<name>.txt` next to the PDF with `=== PAGE n ===` markers, then `resources/imports/<name>.candidates.json`. Candidates are heuristic and always answer-free (`confidence: "low"` or `"medium"`). Merge answers manually or from a separate key before importing.
+   Writes `<name>.txt` next to the PDF with `=== PAGE n ===` markers, then `resources/imports/<name>.candidates.json`. Review the extracted prompts, choices, and numbering against the source PDF. Extraction does not include the answers.
 
-4. **Convert loose JSON/CSV/TSV:**
+4. **Match reviewed PDF candidates to an answer key.** Create an answer-key CSV with `source,module,number,answer`. Copy `source` from the candidate JSON, use the selected module number, and provide an explicit answer for each reviewed question. Match every key to exactly one candidate.
+
+   ```sh
+   node tools/pdf-import.mjs --section math --module 1 reviewed.candidates.json keys.csv
+   node tools/pdf-import.mjs --section rw --module 1 --key keys.csv reviewed.candidates.json
+   ```
+
+   The tool validates the combined exam and writes importable JSON and CSV under `resources/imports/`. Use `--source` to choose the output filename, `--title` to choose the exam title, and `--minutes` to change the module length.
+
+5. **Convert loose JSON/CSV/TSV:**
 
    ```sh
    npm run convert -- --source algebra-warmup resources/datasets/algebra.csv
@@ -64,7 +73,7 @@ npm run build
 
    Handles prompt/answer alias columns, letter/full-text/0-based-index answers, quoted-CSV and TSV, and LaTeX-ish text (delimiters kept; `\(` `\)` stripped). It only emits an answer it can prove from the choices; unmappable records are dropped and counted. Dedupes on normalized prompt text. Writes `resources/imports/<source>.json` in the app's JSON shape plus `<source>.csv` with columns `section,module,minutes,prompt,answer,a,b,c,d,passage,explanation,skill,difficulty`.
 
-5. **Import into the app:** open the workbench, choose **Import questions**, and load `resources/imports/<source>.json` (or the CSV). Set module timing and break in the editor if needed.
+6. **Import into the app:** open the workbench, choose **Import questions**, and load `resources/imports/<source>.json` (or the CSV). Set module timing and break in the editor if needed.
 
 ## Format reminders
 

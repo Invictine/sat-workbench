@@ -95,6 +95,12 @@ function normalizeQuestion(q, path, fallbackId) {
     explanation: String(q.explanation ?? ''),
     skill: String(q.skill ?? '').trim(),
   };
+  if (q.rationales != null) {
+    if (!normalizedChoices.length || !Array.isArray(q.rationales) || q.rationales.length !== 4 || q.rationales.some(value => typeof value !== 'string')) {
+      fail(`${path}.rationales`, 'must contain four strings for a multiple-choice question');
+    }
+    question.rationales = q.rationales.map(value => value.trim());
+  }
   const difficulty = String(q.difficulty ?? '').trim().toLowerCase();
   if (difficulty && !DIFFICULTIES.includes(difficulty)) fail(`${path}.difficulty`, 'must be easy, medium, or hard');
   if (difficulty) question.difficulty = difficulty;

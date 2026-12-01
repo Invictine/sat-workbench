@@ -2,10 +2,36 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import worker from '../worker/index.js';
+import { handleProfile } from '../worker/profile.js';
+import { EXAMPLE_EXAM } from '../data.js';
 
 const origin = 'https://workbench.example';
 const cookie = `__Host-module_session=${'a'.repeat(43)}`;
 const user = { id: 'student-a', name: 'Student A' };
+
+test('profile storage accepts a paused attempt and its targeted practice queue', async () => {
+  const exam = structuredClone(EXAMPLE_EXAM);
+  exam.mode = 'sat';
+  const rows = () => exam.modules.map(() => ({}));
+  const item = { key: 'follow-up-item', section: 'rw', question: exam.modules[0].questions[0] };
+  const snapshot = {
+    exams: [], history: [],
+    attempt: { exam, phase: 'paused', deadline: 0, module: 0, question: 0, paused: { phase: 'test', remaining: 45_000 }, responses: rows(), flags: rows(), crossed: rows() },
+    study: { targetedSession: { item, queue: [item], recent: [], answered: 0 } },
+  };
+  let saved;
+  const db = { prepare: () => ({ bind: (_id, serialized) => ({
+    first: async () => { saved = JSON.parse(serialized); return { revision: 1 }; },
+  }) }) };
+  const put = () => handleProfile(new Request(`${origin}/api/profile`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ snapshot, revision: 0 }),
+  }), db, user.id);
+  assert.equal((await put()).status, 200);
+  assert.equal(saved.attempt.paused.remaining, 45_000);
+  assert.equal(saved.study.targetedSession.queue[0].key, 'follow-up-item');
+  snapshot.attempt.paused.remaining = -1;
+  assert.equal((await put()).status, 400);
+});
 
 function fixture() {
   const profileReads = [];

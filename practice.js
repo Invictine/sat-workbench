@@ -1,4 +1,5 @@
 import { DIFFICULTIES, gradeAnswer } from './data.js';
+import { gradeSatResponse } from './numeric-response.js';
 
 export const SAT_FORMAT = {
   rw: {
@@ -76,10 +77,10 @@ export function studyState(saved = {}) {
   return { goal: 15, days: {}, records: {}, historyImported: false, filters: {}, session: null, reviewSession: null, ...saved };
 }
 
-export function recordAnswer(study, item, response, now = Date.now()) {
+export function recordAnswer(study, item, response, now = Date.now(), graded) {
   if (!String(response ?? '').trim()) return;
   const { key, question, section, skill } = item;
-  const correct = gradeAnswer(question, response);
+  const correct = graded ?? gradeAnswer(question, response);
   const previous = study.records[key];
   let level = previous?.level ?? 0;
   let due = previous?.due ?? 0;
@@ -99,16 +100,19 @@ export function recordAnswer(study, item, response, now = Date.now()) {
   return correct;
 }
 
-export function recordModule(study, module, responses, time) {
+export function recordModule(study, module, responses, time, grader) {
   module.questions.forEach((question, index) => {
-    if (String(responses[index] ?? '').trim()) recordAnswer(study, practiceItem(question, module.section), responses[index], time);
+    const response = responses[index];
+    if (String(response ?? '').trim()) recordAnswer(study, practiceItem(question, module.section), response, time, grader?.(question, response));
   });
 }
 
 export function importHistory(study, history) {
   if (study.historyImported) return false;
   [...history].sort((a, b) => a.finished - b.finished).forEach(result => {
-    result.exam.modules.forEach((module, index) => recordModule(study, module, result.responses[index], result.finished));
+    const sat = ['sat', 'timed'].includes(result.exam.mode);
+    result.exam.modules.forEach((module, index) => recordModule(study, module, result.responses[index], result.finished,
+      (question, response) => sat && !question.choices.length ? gradeSatResponse(question.answer, response) : gradeAnswer(question, response)));
   });
   study.historyImported = true;
   return true;

@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { validateExam } from '../data.js';
+import { pdfImport } from '../tools/pdf-import.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const run = promisify(execFile);
@@ -51,6 +52,59 @@ test('convert maps letter, text, index and numeric answers, dedupes, and drops m
     const csv = await fs.readFile(path.join(outDir, 'fixture.csv'), 'utf8');
     assert.equal(csv.split('\n')[0], 'section,module,minutes,prompt,answer,a,b,c,d,passage,explanation,skill,difficulty');
     assert.match(csv, /Sample prompt 4,1\/2,,,,,Because numeric/);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('PDF candidates require separately keyed source and module answers and emit validated imports', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sat-pdf-import-'));
+  try {
+    const candidates = path.join(dir, 'practice.candidates.json');
+    const key = path.join(dir, 'keys.csv');
+    const out = path.join(dir, 'out');
+    await fs.writeFile(candidates, JSON.stringify({ source: 'practice.pdf', candidates: [
+      { number: 1, prompt: 'Which value is correct?', choices: ['one', 'two', 'three', 'four'], passage: '', confidence: 'medium' },
+      { number: 2, prompt: 'What is the value of x?', choices: [], confidence: 'low' },
+    ] }));
+    await fs.writeFile(key, 'source,module,number,answer\npractice.pdf,Math-A,1,B\npractice.pdf,Math-A,2,3/4\n');
+    const result = await pdfImport({ section: 'math', module: 'Math-A', files: [candidates, key], key: '', out, source: 'fixture', title: 'Fixture' });
+    validateExam(result.exam);
+    assert.equal(result.exam.modules[0].questions[0].answer, 'B');
+    assert.equal(result.exam.modules[0].questions[1].answer, '3/4');
+    assert.ok((await fs.readFile(result.csvPath, 'utf8')).includes('What is the value of x?,3/4'));
+    const explicitKeyResult = await pdfImport({ section: 'math', module: 'Math-A', files: [candidates], key, out, source: 'explicit-key' });
+    validateExam(explicitKeyResult.exam);
+    assert.equal(explicitKeyResult.exam.modules[0].questions.length, 2);
+    await assert.rejects(pdfImport({ section: 'math', module: 'Other', files: [candidates, key], out, source: 'bad' }), /no explicit answer key/);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('PDF import rejects malformed candidate numbers before matching keys', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sat-pdf-candidate-'));
+  try {
+    const candidates = path.join(dir, 'candidates.json');
+    const key = path.join(dir, 'keys.csv');
+    await fs.writeFile(candidates, JSON.stringify({ source: 's.pdf', candidates: [{ number: '1.5', prompt: 'Select a result?', choices: ['a', 'b', 'c', 'd'] }] }));
+    await fs.writeFile(key, 'source,module,number,answer\ns.pdf,1,1,A\n');
+    await assert.rejects(pdfImport({ section: 'rw', module: '1', files: [candidates, key], out: dir }), /positive integer/);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('PDF import rejects duplicate explicit keys and bad answer schemas', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sat-pdf-key-'));
+  try {
+    const candidates = path.join(dir, 'candidates.json');
+    const key = path.join(dir, 'keys.csv');
+    await fs.writeFile(candidates, JSON.stringify({ source: 's.pdf', candidates: [{ number: 1, prompt: 'Select a result?', choices: ['a', 'b', 'c', 'd'] }] }));
+    await fs.writeFile(key, 'source,module,number,answer\ns.pdf,1,1,A\ns.pdf,1,1,B\n');
+    await assert.rejects(pdfImport({ section: 'rw', module: '1', files: [candidates, key], out: dir }), /duplicate answer key/);
+    await fs.writeFile(key, 'source,module,number,answer\ns.pdf,1,1,Z\n');
+    await assert.rejects(pdfImport({ section: 'rw', module: '1', files: [candidates, key], out: dir }), /does not match any choice/);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

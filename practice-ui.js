@@ -17,9 +17,9 @@ export function createPracticeViews({ button, escape, imageMarkup, icon, questio
       <form data-study-form="goal" class="goal-form"><label for="study-goal">Questions per day</label><input id="study-goal" name="goal" type="number" min="1" max="500" value="${study.goal}" required><button class="btn secondary small" type="submit">Save goal</button></form></section></div>
       <div class="study-paths">
         <div><h2>Free-range practice</h2><p>Mix topics and difficulty levels for free practice or a custom test.</p>${button(study.session?.mode === 'free' ? 'Resume practice' : 'Choose questions', study.session?.mode === 'free' ? 'study-resume' : 'study-setup', 'primary small')}${study.session?.mode === 'free' ? button('Choose questions', 'study-setup', 'ghost small') : ''}</div>
-        <div><h2>Timed practice</h2><p>Take a module, a section, or a full SAT-length test.</p>${button('Timed practice options', 'timed-setup', 'secondary small')}</div>
+        <div><h2>Timed practice</h2><p>Take a full-length adaptive SAT or practice a section.</p><div class="actions">${button('Full-length SAT', 'start-full-sat', 'primary small')}${button('Timed practice options', 'timed-setup', 'ghost small')}</div></div>
         <div><h2>Spaced review</h2><p>Questions due for review <strong data-due-count>${due}</strong></p>${button(study.reviewSession?.item ? 'Resume review' : 'Review due questions', 'study-review', 'secondary small', due || study.reviewSession?.item ? '' : 'disabled')}</div>
-      </div></section>`;
+      </div>${study.targetedSession?.item ? `<div class="study-settings-footer"><p>Follow-up practice in progress</p>${button('Resume follow-up', 'targeted-resume', 'secondary small')}</div>` : ''}</section>`;
   }
 
   function setup(items, filters, questionCount = 20) {
@@ -56,16 +56,16 @@ export function createPracticeViews({ button, escape, imageMarkup, icon, questio
   }
 
   function timed() {
-    return `<section class="study-page" aria-labelledby="study-title"><div class="study-heading"><h1 id="study-title">Timed practice</h1><p>The timer keeps running when you leave, and answers lock when time runs out.</p></div>
+    return `<section class="study-page" aria-labelledby="study-title"><div class="study-heading"><h1 id="study-title">Timed practice</h1><p>Practice one module, an adaptive section, or the full SAT.</p></div>
       <div class="timed-options">${Object.entries(SAT_FORMAT).map(([section, format]) => `<article class="timed-option"><h2>${format.name}</h2>
       <p>${format.count} questions and ${format.minutes} minutes per module. A full section is ${format.count * 2} questions and ${format.minutes * 2} minutes.</p>
       <div class="actions">${button('One module', 'start-timed', 'secondary', `data-section="${section}" data-count="1" aria-label="One ${format.name} module"`)}${button('Full section', 'start-timed', 'primary', `data-section="${section}" data-count="2" aria-label="Full ${format.name} section"`)}</div></article>`).join('')}</div>
-      <div class="study-settings-footer"><p>98 questions across four modules with a 10-minute break.</p>${button('Generate full SAT', 'start-full-sat', 'primary')}</div>
-      <p class="study-caption">These tests draw from the built-in bank, use fixed modules, and report raw scores.</p></section>`;
+      <div class="study-settings-footer"><p>98 questions across four modules with a 10-minute break.</p><div class="actions">${button('Full-length SAT', 'start-full-sat', 'primary')}${button('Timing and accessibility', 'sat-accommodations', 'secondary')}</div></div></section>`;
   }
 
   function drill(session, study, due, canSkip, drillMode) {
-    if (!session?.item) return `<section class="study-page study-heading">${drillMode === 'review'
+    if (!session?.item) return `<section class="study-page study-heading">${drillMode === 'targeted'
+      ? `<h1>Follow-up complete</h1>${button('Back to practice', 'home', 'primary')}` : drillMode === 'review'
       ? `<h1>Review complete</h1><p>You’re caught up on due questions. Missed answers return after a short delay.</p>${button('Back to practice', 'home', 'primary')}`
       : `<h1>No matching questions</h1><p>Choose a different topic or difficulty to continue.</p>${button('Change filters', 'study-setup', 'primary')}`}</section>`;
     const { item, response, checked, correct, mode, answered } = session;
@@ -73,15 +73,19 @@ export function createPracticeViews({ button, escape, imageMarkup, icon, questio
     const record = study.records[item.key];
     const selectedAnswer = question.choices.length ? `${escape(question.answer)}. ${questionText(question, 'choices', letters.indexOf(question.answer))}` : escape(question.answer);
     const done = study.days[studyDay()] ?? 0;
-    return `<section class="study-page drill-page"><div class="study-heading drill-heading"><div><h1>${mode === 'review' ? 'Spaced review' : 'Free-range practice'}</h1><p>${sectionLabel(section)} · ${escape(skill)} · ${escape(titleCase(question.difficulty || 'unrated'))}</p></div>
+    const title = { review: 'Spaced review', targeted: 'Follow-up practice', free: 'Free-range practice' }[mode];
+    const eliminating = Boolean(session.eliminating) && !checked;
+    return `<section class="study-page drill-page"><div class="study-heading drill-heading"><div><h1>${title}</h1><p>${sectionLabel(section)} · ${escape(skill)} · ${escape(titleCase(question.difficulty || 'unrated'))}</p></div>
       <div class="actions">${section === 'math' ? button(icon('calculator') + '<span>Calculator</span>', 'calculator', 'secondary small') + button(icon('reference') + '<span>Reference</span>', 'reference', 'secondary small') : ''}${button('Finish for now', 'home', 'ghost small')}</div></div>
       <div class="drill-summary"><span>${answered} answered this session</span><span>${done} / ${study.goal} today${mode === 'review' ? ` · ${due} due` : ''}</span></div>
       <div class="drill-work ${question.passage || question.rich?.passage || question.image ? 'has-context' : ''}">${question.passage || question.rich?.passage || question.image ? `<aside class="drill-context" aria-label="Question context">${question.passage || question.rich?.passage ? `<div class="passage-text">${questionText(question, 'passage')}</div>` : ''}${imageMarkup(question)}</aside>` : ''}
       <form data-study-form="answer" class="drill-form"><h2 id="drill-prompt" tabindex="-1">${questionText(question, 'prompt')}</h2>
-      ${question.choices.length ? `<fieldset class="drill-choices" aria-labelledby="drill-prompt" ${checked ? 'disabled' : ''}>${question.choices.map((_, i) => {
+      ${question.choices.length ? `${!checked ? `<div class="drill-tools">${button(icon('eliminator') + '<span>Eliminate choices</span>', 'elimination', 'secondary small', `aria-pressed="${eliminating}" aria-keyshortcuts="Control+Alt+O"`)}${button('Shortcuts', 'shortcuts', 'ghost small')}</div>` : ''}
+      <fieldset class="drill-choices" aria-labelledby="drill-prompt" ${checked ? 'disabled' : ''}>${question.choices.map((_, i) => {
         const letter = letters[i];
         const status = checked && (letter === question.answer ? 'drill-right' : letter === response ? 'drill-wrong' : '');
-        return `<label class="choice ${status || ''}"><input type="radio" name="response" value="${letter}" ${letter === response ? 'checked' : ''} required><span class="letter" aria-hidden="true">${letter}</span><span class="choice-text">${questionText(question, 'choices', i)}</span></label>`;
+        const removed = Boolean(session.crossed?.[letter]);
+        return `<div class="drill-choice-row ${removed ? 'crossed' : ''}"><label class="choice ${status || ''}"><input type="radio" name="response" value="${letter}" ${letter === response ? 'checked' : ''} ${removed && !checked ? 'disabled' : ''} required><span class="letter" aria-hidden="true">${letter}</span><span class="choice-text">${questionText(question, 'choices', i)}</span></label>${eliminating ? button(removed ? 'Undo' : '×', 'cross', 'secondary small drill-cross', `data-letter="${letter}" aria-label="${removed ? 'Restore' : 'Eliminate'} choice ${letter}"`) : ''}</div>`;
       }).join('')}</fieldset>` : `<label class="field numeric drill-number">Your answer<input name="response" value="${escape(response)}" required maxlength="100" autocomplete="off" spellcheck="false" ${checked ? 'readonly' : ''}></label>`}
       ${checked ? `<div class="drill-feedback ${correct ? 'drill-right' : 'drill-wrong'}" role="status"><strong>${correct ? 'Correct' : 'Incorrect'}</strong>${correct ? '' : `<div>Correct answer: ${selectedAnswer}</div>`}
       ${question.explanation || question.rich?.explanation ? `<div>${questionText(question, 'explanation')}</div>` : ''}${record?.missed ? `<p class="study-caption">${correct ? `Next review ${escape(new Date(record.due).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}.` : 'This question will be due again in 10 minutes.'}</p>` : ''}</div>` : ''}

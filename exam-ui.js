@@ -20,8 +20,8 @@ export function icon(name) {
 }
 
 export const numericDirections = `<div class="numeric-directions"><h2>Student-produced response directions</h2>
-  <ul><li>Enter your answer as an integer, decimal, or fraction.</li><li>If more than one answer is correct, enter only one.</li>
+  <ul><li>Enter an integer, decimal, or fraction. Use up to 5 characters for positive answers or 6 characters, including the minus sign, for negative answers.</li><li>If more than one answer is correct, enter only one.</li>
   <li>Enter a fraction with a slash. If you have a mixed number, convert it to a decimal or improper fraction.</li>
-  <li>Leave out units, commas, and percent signs.</li></ul>
+  <li>If a fraction does not fit, enter its decimal equivalent. Round or truncate long decimals at the fourth digit.</li><li>Leave out units, commas, and percent signs.</li></ul>
   <table><caption>Examples</caption><thead><tr><th scope="col">Answer</th><th scope="col">Acceptable entries</th><th scope="col">Unacceptable entries</th></tr></thead>
-  <tbody><tr><td>3.5</td><td>3.5, 3.50, 7/2</td><td>3 1/2</td></tr><tr><td>2/3</td><td>2/3</td><td>0.67</td></tr></tbody></table></div>`;
+  <tbody><tr><td>3.5</td><td>3.5, 3.50, 7/2</td><td>3 1/2</td></tr><tr><td>2/3</td><td>2/3, .6666, .6667, 0.666, 0.667</td><td>.66, .67, 0.66, 0.67</td></tr><tr><td>−1/3</td><td>−1/3, −.3333, −.333, −.33</td><td>−0.33</td></tr></tbody></table></div>`;

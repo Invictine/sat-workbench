@@ -26,7 +26,9 @@ function validExam(exam) {
 
 function validAttempt(value) {
   if (value === null) return true;
-  if (!object(value) || !validExam(value.exam) || !['ready', 'break', 'test', 'module-review'].includes(value.phase)) return false;
+  if (!object(value) || !validExam(value.exam) || !['ready', 'break', 'test', 'module-review', 'paused'].includes(value.phase)) return false;
+  if (value.phase === 'paused' && (!object(value.paused) || !['break', 'test', 'module-review'].includes(value.paused.phase)
+    || !timestamp(value.paused.remaining) || value.paused.remaining === 0 || value.deadline !== 0)) return false;
   const modules = value.exam.modules;
   return nonnegative(value.module) && value.module < modules.length && nonnegative(value.question)
     && value.question < modules[value.module].questions.length && timestamp(value.deadline)
@@ -39,7 +41,9 @@ function validStudy(study) {
   if (study.days !== undefined && (!object(study.days) || !Object.values(study.days).every(nonnegative))) return false;
   if (study.records !== undefined && (!object(study.records) || !Object.values(study.records).every(row =>
     object(row) && section(row.section) && typeof row.skill === 'string' && nonnegative(row.attempts) && timestamp(row.due)))) return false;
-  return [study.session, study.reviewSession].every(session => session == null || (
+  if (study.targetedSession != null && (!Array.isArray(study.targetedSession.queue)
+    || study.targetedSession.queue.length > 12 || !study.targetedSession.queue.every(item => object(item) && section(item.section) && question(item.question)))) return false;
+  return [study.session, study.reviewSession, study.targetedSession].every(session => session == null || (
     object(session) && object(session.item) && section(session.item.section) && question(session.item.question)
     && Array.isArray(session.recent) && nonnegative(session.answered) && (!session.checked || Object.hasOwn(study.records ?? {}, session.item.key))));
 }

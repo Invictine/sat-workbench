@@ -282,6 +282,16 @@
 .drill-choices .choice { min-height: 49px; border-color: #cbd6e2; border-radius: 7px; }
 .drill-choices .choice .letter { border-color: #718399; }
 .drill-choices .choice:has(input:checked) { border-color: var(--study-blue); }
+
+.drill-tools { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 10px; }
+.drill-tools .test-icon { width: 18px; height: 18px; }
+.drill-tools [aria-pressed="true"] { color: white; background: var(--study-blue); border-color: var(--study-blue); }
+.drill-choice-row { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 8px; }
+.drill-choice-row:has(.drill-cross) { grid-template-columns: minmax(0, 1fr) 52px; }
+.drill-choice-row.crossed .choice:has(input:disabled) { color: var(--study-ink); cursor: default; }
+.drill-choice-row.crossed .choice .choice-text { text-decoration: line-through; }
+.drill-cross { min-height: 42px; padding: 0 4px; font-size: 13px; }
+.read-aloud-option { display: flex; align-items: center; gap: 9px; margin-top: 16px; font-weight: 600; }
 .drill-feedback.drill-right { border-color: #2d795f; }
 .drill-feedback.drill-wrong { border-color: #a84c43; }
 .skill-row { grid-template-columns: minmax(180px, 1fr) minmax(110px, .45fr) minmax(105px, auto) auto; }

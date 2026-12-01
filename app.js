@@ -1,8 +1,10 @@
-import { DIFFICULTIES, EXAMPLE_EXAM, gradeAnswer, parseImport, templateCsv, validateExam } from './data.js';
+import { DIFFICULTIES, EXAMPLE_EXAM, parseImport, templateCsv, validateExam } from './data.js';
 import { openMathTool, resetMathTools } from './calculator.js';
 import { icon, numericDirections } from './exam-ui.js';
 import { MATH_QUESTIONS } from './math-bank.js';
 import { RW_QUESTIONS } from './rw-bank.js';
+import { MATH_EXPANSION } from './math-expansion.js';
+import { RW_EXPANSION } from './rw-expansion.js';
 import { customExam, dueItems, filterPool, importHistory, nextPracticeItem, normalizeFilters, questionPool, recordAnswer, recordModule, studyDay, studyState, timedExam, topicKey } from './practice.js';
 import { createQuestionText } from './question-text.js';
 import { createPracticeViews } from './practice-ui.js';
@@ -10,6 +12,9 @@ import { revealBuilderError } from './builder-ui.js';
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { createAccountSync, requestApi } from './account-sync.js';
 import { loadClerk } from './clerk-client.js';
+import { validSatResponse } from './numeric-response.js';
+import { breakAfter, continueAttempt, followupQuestions, getSatReport, gradeExamQuestion, makeSatExam, pauseAttempt, practiceSettings, routeSatModule, timedOut } from './sat-exam.js';
+import { practiceShortcut, shortcutGuide, toggleEliminated } from './practice-controls.js';
 
 const app = document.querySelector('#app');
 const announcements = document.querySelector('#announcements');
@@ -29,7 +34,7 @@ let clerk;
 let clerkSessionChanged = false;
 let accountRequest = 0;
 let transferableGuest;
-const builtIn = { rw: RW_QUESTIONS, math: MATH_QUESTIONS };
+const builtIn = { rw: [...RW_QUESTIONS, ...RW_EXPANSION], math: [...MATH_QUESTIONS, ...MATH_EXPANSION] };
 const starterBank = { modules: Object.entries(builtIn).map(([section, questions]) => ({ section, questions })) };
 const defaultBanks = [starterBank, ...__DEFAULT_QUESTION_BANK__];
 const defaultPool = questionPool(defaultBanks);
@@ -45,6 +50,7 @@ let editingModule = 0;
 let editingQuestion = 0;
 let result;
 let resultFilter = 'all';
+let satSetupSection = '';
 let storageWarning = '';
 let timerHidden = false;
 let eliminating = false;
@@ -54,8 +60,12 @@ let splitPosition = 50;
 let notesOpen = false;
 let lineReader = { x: 0, y: 64 };
 let lastWarning = '';
+let speech;
 const letters = ['A', 'B', 'C', 'D'];
 const sectionName = { rw: 'Reading and Writing', math: 'Math' };
+const isPreview = () => attempt?.exam.mode === 'preview';
+const canPause = () => attempt?.exam.mode === 'sat';
+const satNumeric = () => ['sat', 'timed', 'preview'].includes(attempt?.exam.mode);
 
 function load() {
   try { return JSON.parse(localStorage.getItem(storageKey)) ?? {}; }
@@ -106,12 +116,12 @@ function home() {
   return libraryFrame(`${studyViews.overview(study, dueItems(studyPool(), study.records).length)}<section class="library-section"><div class="library-heading"><h2>Your Tests</h2>${button('Create test', 'new', 'secondary small')}</div>
     <div class="library-cards">
     ${attempt ? `<article class="library-card library-resume">${icon('stopwatch')}<h3>${escape(attempt.exam.title)}</h3>
-      <p>In progress · Module ${attempt.module + 1} of ${attempt.exam.modules.length}</p><div class="actions">${button('Resume exam', 'resume', 'primary small')}</div></article>` : ''}
+      <p>${attempt.phase === 'paused' ? 'Paused' : 'In progress'} · Module ${attempt.module + 1} of ${attempt.exam.modules.length}</p><div class="actions">${button('Resume exam', 'resume', 'primary small')}</div></article>` : ''}
     ${examCards || (!attempt ? '<article class="library-card library-empty"><h3>You have no custom tests</h3><p>Import your questions or build an exam from scratch.</p></article>' : '')}</div>
     </section>
     <section class="library-section"><div class="library-heading"><h2>Practice and Prepare</h2></div><div class="library-cards">
-      <article class="library-card">${icon('exam')}<h3>Test Preview</h3><p>${count(EXAMPLE_EXAM)} sample questions · ${duration(EXAMPLE_EXAM)} min</p>
-      <div class="actions">${button('Start exam', 'start', 'primary small', `data-id="${escape(EXAMPLE_EXAM.id)}"`)}${button('Customize', 'edit', 'ghost small', `data-id="${escape(EXAMPLE_EXAM.id)}"`)}</div></article>
+      <article class="library-card">${icon('exam')}<h3>Test Preview</h3><p>${count(EXAMPLE_EXAM)} sample questions · Untimed</p>
+      <div class="actions">${button('Start preview', 'preview', 'primary small')}${button('Customize sample', 'edit', 'ghost small', `data-id="${escape(EXAMPLE_EXAM.id)}"`)}</div></article>
       <article class="library-card">${icon('upload')}<h3>Import Questions</h3><p>Upload or paste a CSV or JSON question bank.</p>
       <div class="actions">${button('Import', 'import', 'secondary small', 'aria-label="Import questions"')}${button('CSV template', 'template', 'ghost small')}</div></article>
     </div></section>
@@ -137,7 +147,7 @@ function updateStudyOverview() {
   app.querySelector('[data-action="study-review"]').disabled = !due && !study.reviewSession?.item;
 }
 
-const sessionKey = () => drillMode === 'review' ? 'reviewSession' : 'session';
+const sessionKey = () => ({ review: 'reviewSession', targeted: 'targetedSession' })[drillMode] ?? 'session';
 const drillSession = () => study[sessionKey()];
 const drillPool = () => drillMode === 'review' ? studyPool() : filterPool(studyPool(), study.filters);
 
@@ -146,10 +156,13 @@ function nextDrill() {
   if (!session) return;
   const previous = session.item;
   if (previous) session.recent = [...session.recent, previous.key].slice(-3);
-  session.item = nextPracticeItem(drillPool(), study.records, session.recent, drillMode === 'review');
+  session.item = drillMode === 'targeted' ? session.queue.shift()
+    : nextPracticeItem(drillPool(), study.records, session.recent, drillMode === 'review');
   if (previous?.section !== session.item?.section) resetMathTools();
   session.checked = false;
   session.response = '';
+  session.crossed = {};
+  session.eliminating = false;
   if (!session.item) study[sessionKey()] = null;
   save();
   show('drill');
@@ -161,6 +174,14 @@ function startDrill(mode, filters = {}) {
   if (mode === 'free') study.filters = filters;
   if (mode === 'review' && drillSession()?.item) { show('drill'); return; }
   study[sessionKey()] = { mode, item: null, recent: [], checked: false, response: '', answered: 0 };
+  nextDrill();
+}
+
+function startFollowup() {
+  const queue = followupQuestions(getSatReport(result.exam, result.responses), studyPool());
+  if (!queue.length) return;
+  drillMode = 'targeted';
+  study.targetedSession = { mode: drillMode, item: null, recent: [], checked: false, response: '', answered: 0, queue };
   nextDrill();
 }
 
@@ -428,6 +449,7 @@ function importDialog() {
     <p>Upload a CSV or JSON file, or paste its contents below. Each file becomes an editable exam.</p>
     <label class="field">Choose a file<input id="import-file" type="file" accept=".csv,.json,text/csv,application/json"></label>
     <label class="field">Paste CSV or JSON<textarea id="import-text" rows="6" placeholder="section,module,minutes,prompt,a,b,c,d,answer"></textarea></label>
+    <details class="import-pdf"><summary>Using a PDF?</summary><p>Use the <a href="https://github.com/Invictine/sat-workbench/blob/main/resources/README.md#pipeline" target="_blank" rel="noopener noreferrer">PDF import tools</a> to extract and review questions, then match them to a separate answer-key CSV. Upload the resulting JSON or CSV here.</p></details>
     <p id="import-error" class="notice error" role="alert" hidden></p>
     <div class="actions">${button('Import exam', 'import-confirm', 'primary')}${button('Download CSV template ↓', 'template', 'ghost small')}</div>`, 'Import questions');
 }
@@ -490,6 +512,7 @@ function beginAttempt(exam) {
   show('ready');
 }
 function resetModuleTools() {
+  stopSpeech();
   timerHidden = eliminating = readingGuide = notesOpen = false;
   testPopover = '';
   splitPosition = 50;
@@ -502,30 +525,45 @@ const currentKey = () => attempt.question;
 const responses = () => attempt.responses[attempt.module];
 const flags = () => attempt.flags[attempt.module];
 const crossed = () => attempt.crossed[attempt.module];
-const hasResponse = i => Boolean(String(responses()[i] ?? '').trim());
+const hasResponse = i => {
+  const response = String(responses()[i] ?? '');
+  return response.trim() && (!satNumeric() || currentModule().questions[i].choices.length || validSatResponse(response));
+};
 
 function resumeAttempt() {
   if (!attempt) { show('home'); return; }
   resetModuleTools();
-  if (attempt.deadline && Date.now() >= attempt.deadline &&
+  if (timedOut(attempt) &&
       ['test', 'module-review'].includes(attempt.phase)) finishModule({ answeredAt: attempt.deadline });
   else show(attempt.phase);
 }
 function launchModule() {
   attempt.phase = 'test';
-  attempt.deadline = Date.now() + currentModule().minutes * 60000;
+  attempt.deadline = isPreview() ? 0 : Date.now() + currentModule().minutes * 60000;
   save();
   show('test');
 }
 function finishModule({ background = false, answeredAt = Date.now() } = {}) {
-  const previousSection = currentModule().section;
-  for (let index = attempt.trackedModules ?? 0; index <= attempt.module; index++) {
-    recordModule(study, attempt.exam.modules[index], attempt.responses[index], answeredAt);
+  const preview = isPreview();
+  const breakMinutes = breakAfter(attempt.exam, attempt.module);
+  if (!preview) {
+    for (let index = attempt.trackedModules ?? 0; index <= attempt.module; index++) {
+      recordModule(study, attempt.exam.modules[index], attempt.responses[index], answeredAt,
+        (question, response) => gradeExamQuestion(attempt.exam, question, response));
+    }
   }
   attempt.trackedModules = attempt.module + 1;
+  routeSatModule(attempt.exam, attempt.module, responses(), builtIn);
   attempt.module++;
   attempt.question = 0;
   if (attempt.module >= attempt.exam.modules.length) {
+    if (preview) {
+      attempt = null;
+      save();
+      resetModuleTools();
+      show('preview-complete');
+      return;
+    }
     const completed = { exam: attempt.exam, responses: attempt.responses, finished: answeredAt };
     history = [completed, ...history].slice(0, 12);
     attempt = null;
@@ -540,8 +578,7 @@ function finishModule({ background = false, answeredAt = Date.now() } = {}) {
     }
     return;
   }
-  const breakMinutes = attempt.exam.breakMinutes;
-  const takeBreak = previousSection === 'rw' && currentModule().section === 'math' && breakMinutes > 0;
+  const takeBreak = breakMinutes > 0;
   attempt.phase = takeBreak ? 'break' : 'ready';
   attempt.deadline = takeBreak ? Date.now() + breakMinutes * 60000 : 0;
   if (!background) resetModuleTools();
@@ -555,7 +592,7 @@ function clockText() {
 }
 function clock() {
   if (view === 'boot' || !attempt) return;
-  if (['test', 'module-review'].includes(attempt.phase) && Date.now() >= attempt.deadline) {
+  if (['test', 'module-review'].includes(attempt.phase) && timedOut(attempt)) {
     announce('Time is up. Your module has been submitted.');
     finishModule({ background: !activeTimedView(), answeredAt: attempt.deadline });
     return;
@@ -571,6 +608,8 @@ function clock() {
     if (toggle) toggle.textContent = 'Hide';
     announce(seconds > 60 ? 'Five minutes or less remaining.' : 'One minute or less remaining.');
   }
+  const toggle = app.querySelector('[data-action="timer"]');
+  if (toggle) toggle.disabled = seconds <= threshold;
   clockNode.classList.toggle('urgent', seconds <= threshold && view !== 'break');
   if (timerHidden && view !== 'break') {
     if (!clockNode.firstElementChild) clockNode.innerHTML = icon('stopwatch');
@@ -582,18 +621,121 @@ function ready() {
   const m = currentModule();
   return libraryFrame(`<section class="transition-screen"><h1>${sectionName[m.section]}</h1>
     <div class="transition-card"><p><strong>${escape(attempt.exam.title)}</strong></p>
-    <p>Module ${attempt.module + 1} of ${attempt.exam.modules.length} · ${m.questions.length} questions · ${m.minutes} minutes</p>
-    <p>You can move between questions within this module, mark them for review, and change your answers before submitting. The timer keeps running if you leave this screen during the module.</p>
+    <p>Module ${attempt.module + 1} of ${attempt.exam.modules.length} · ${m.questions.length} questions · ${isPreview() ? 'Untimed' : `${m.minutes} minutes`}</p>
+    <p>You can move between questions, mark them for review, and change your answers before submitting.${canPause() ? ' Use Pause to save your remaining time.' : isPreview() ? ' Try the tools as you go.' : ' The timer keeps running if you leave during the module.'}</p>
     <div class="actions">${button('Begin module', 'launch', 'primary')}${button('Exit to library', 'home', 'ghost')}</div></div></section>`);
 }
 function breakPage() {
+  const betweenSections = attempt.exam.modules[attempt.module - 1]?.section !== currentModule().section;
   return libraryFrame(`<section class="transition-screen"><h1>Take a Break</h1>
-    <div class="transition-card break-card"><p>Reading and Writing is complete. In practice, you can resume early.</p>
+    <div class="transition-card break-card"><p>${betweenSections ? 'Reading and Writing is complete.' : 'This module is complete.'} You can resume early.</p>
     <p class="break-clock" id="clock" role="timer">${clockText()}</p>
-    <div class="actions">${button('Resume Testing', 'end-break', 'primary')}${button('Back to library', 'home', 'ghost')}</div></div></section>`);
+    <div class="actions">${button('Resume testing', 'end-break', 'primary')}${canPause() ? button('Pause break', 'pause', 'secondary') : ''}${button('Back to library', 'home', 'ghost')}</div></div></section>`);
 }
+
+function pausedPage() {
+  const seconds = Math.ceil(attempt.paused.remaining / 1000);
+  const remaining = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  return libraryFrame(`<section class="transition-screen"><h1>Practice paused</h1><div class="transition-card"><p>${remaining} remaining ${attempt.paused.phase === 'break' ? 'in this break' : 'in this module'}. Your answers and remaining time are saved.</p><div class="actions">${button('Continue practice', 'continue-timer', 'primary')}${button('Back to library', 'home', 'ghost')}</div></div></section>`);
+}
+
+function previewComplete() {
+  return libraryFrame(`<section class="transition-screen"><h1>Preview complete</h1><div class="transition-card"><p>Try a timed module or a full-length SAT when you’re ready.</p><div class="actions">${button('Back to practice', 'home', 'primary')}</div></div></section>`);
+}
+
+function satSetup() {
+  const title = satSetupSection ? `Adaptive ${sectionName[satSetupSection]} practice` : 'Full-length SAT practice';
+  const summary = satSetupSection === 'rw' ? '54 questions · 64 minutes' : satSetupSection === 'math' ? '44 questions · 70 minutes' : '98 questions · 2 hours 14 minutes · 10-minute break';
+  return libraryFrame(`<section class="study-page"><div class="study-heading"><h1>${title}</h1><p>${summary} with standard timing.</p></div>
+    <form class="study-settings" data-study-form="sat"><div class="study-fields"><label class="field">Time per module<select name="timeMultiplier"><option value="1">Standard time</option><option value="1.5">Time and a half</option><option value="2">Double time</option></select></label>
+    <label class="field">Breaks<select name="breaks"><option value="standard">Standard breaks</option><option value="extended" ${satSetupSection ? 'disabled' : ''}>20-minute section break</option><option value="extra">Extra 5-minute breaks between modules</option></select></label></div>
+    <label class="read-aloud-option"><input type="checkbox" name="readAloud"> Enable read aloud in the test tools</label>
+    <p class="study-caption">You can pause the test and return with your remaining time saved.</p><div class="actions"><button type="submit" class="btn primary">Start practice test</button>${button('Back', 'timed-setup', 'ghost')}</div></form></section>`);
+}
+function startSat(settings, section) {
+  const exam = makeSatExam(builtIn, makeId(), settings, section ? [section] : undefined);
+  if (exam) startExam(exam);
+  else announce('There are too few questions to build this test.');
+}
+
 function imageMarkup(question) {
-  return question.image ? `<img class="question-image" src="${escape(question.image)}" alt="${escape(question.imageAlt || 'Figure for this question')}" referrerpolicy="no-referrer">` : '';
+  if (!question.image) return '';
+  const alt = escape(question.imageAlt || 'Figure for this question');
+  return `<figure class="question-figure"><button type="button" class="figure-open" data-action="figure" aria-label="Enlarge figure. ${alt}"><img class="question-image" src="${escape(question.image)}" alt="${alt}" referrerpolicy="no-referrer"><span aria-hidden="true">Enlarge</span></button></figure>`;
+}
+
+function openFigure(trigger) {
+  const source = trigger.querySelector('img') ?? trigger.parentElement.querySelector('.choice .question-figure');
+  if (!source) return;
+  const modal = dialog(`<header class="figure-dialog-header"><h2>Question figure</h2>${button('Close', 'close', 'secondary small')}</header>
+    <div class="figure-controls" aria-label="Figure zoom"><button type="button" class="btn secondary small" data-zoom="out" aria-label="Zoom out">−</button>
+    <output class="figure-scale" aria-live="polite">100%</output><button type="button" class="btn secondary small" data-zoom="in" aria-label="Zoom in">+</button><button type="button" class="btn ghost small" data-zoom="reset">Reset</button></div>
+    <div class="figure-viewport" tabindex="0" aria-label="Scrollable figure"><img src="${escape(source.currentSrc || source.src)}" alt="${escape(source.alt)}" referrerpolicy="no-referrer"></div>`, 'Question figure');
+  modal.classList.add('figure-dialog');
+  const viewport = modal.querySelector('.figure-viewport');
+  const image = viewport.querySelector('img');
+  image.draggable = false;
+  const output = modal.querySelector('output');
+  let zoom = 1;
+  modal.addEventListener('click', event => {
+    const command = event.target.closest('[data-zoom]')?.dataset.zoom;
+    if (!command) return;
+    const previous = zoom;
+    zoom = command === 'reset' ? 1 : Math.max(1, Math.min(4, zoom + (command === 'in' ? 0.5 : -0.5)));
+    const position = (viewport.scrollLeft + viewport.clientWidth / 2) / previous;
+    image.style.width = `${zoom * 100}%`;
+    viewport.scrollLeft = position * zoom - viewport.clientWidth / 2;
+    if (zoom === 1) viewport.scrollTop = 0;
+    output.value = `${zoom * 100}%`;
+  });
+  viewport.addEventListener('pointerdown', event => {
+    if (event.pointerType !== 'mouse' || event.button !== 0 || zoom === 1 || event.target !== image) return;
+    const { clientX, clientY, pointerId } = event;
+    const { scrollLeft, scrollTop } = viewport;
+    viewport.setPointerCapture(pointerId);
+    const pan = move => viewport.scrollTo(scrollLeft + clientX - move.clientX, scrollTop + clientY - move.clientY);
+    viewport.addEventListener('pointermove', pan);
+    viewport.addEventListener('lostpointercapture', () => viewport.removeEventListener('pointermove', pan), { once: true });
+  });
+}
+
+function stopSpeech() {
+  if (!speech) return;
+  speech = undefined;
+  window.speechSynthesis?.cancel();
+  updateSpeechButton();
+}
+
+function updateSpeechButton() {
+  const control = app.querySelector('[data-action="speak"]');
+  if (!control) return;
+  control.setAttribute('aria-pressed', String(Boolean(speech)));
+  control.textContent = speech ? 'Stop reading' : 'Read aloud';
+}
+
+function speakQuestion() {
+  if (speech) { stopSpeech(); return; }
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+    announce('Read aloud is unavailable in this browser.');
+    return;
+  }
+  const question = currentModule().questions[currentKey()];
+  const content = [question.passage, question.prompt, question.imageAlt, ...question.choices.map((choice, index) => `Choice ${letters[index]}. ${choice}`)];
+  const utterance = new SpeechSynthesisUtterance(content.filter(Boolean).join('\n'));
+  utterance.lang = 'en-US';
+  speech = utterance;
+  const done = () => {
+    if (speech !== utterance) return;
+    speech = undefined;
+    updateSpeechButton();
+  };
+  utterance.onend = done;
+  utterance.onerror = () => {
+    if (speech === utterance) announce('Read aloud is unavailable right now.');
+    done();
+  };
+  window.speechSynthesis.speak(utterance);
+  updateSpeechButton();
 }
 function tiles(showCurrent = false) {
   return `<div class="legend">${showCurrent ? '<span>' + icon('pin') + ' Current</span>' : ''}<span><i class="legend-unanswered"></i> Unanswered</span><span>${icon('bookmark')} For Review</span></div>
@@ -611,6 +753,7 @@ function questionAnnotation(create = false) {
   return module[currentKey()] ??= { note: '', highlights: [] };
 }
 function annotatedText(value, part) {
+  value = String(value ?? '');
   const highlights = (questionAnnotation()?.highlights ?? []).filter(item => item.part === part);
   let cursor = 0;
   let html = '';
@@ -620,13 +763,63 @@ function annotatedText(value, part) {
   }
   return html + escape(value.slice(cursor));
 }
+
+function annotationContent(question, part) {
+  if (!question.rich?.[part]) return annotatedText(question[part], part);
+  const markup = questionText(question, part);
+  const highlights = (questionAnnotation()?.highlights ?? []).filter(item => item.part === part);
+  if (!highlights.length) return markup;
+  const fragment = document.createElement('template');
+  fragment.innerHTML = markup;
+  const walker = document.createTreeWalker(fragment.content, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node);
+  let start = 0;
+  for (const node of nodes) {
+    const end = start + node.length;
+    if (!node.parentElement?.closest('math, [aria-hidden="true"], .sr-only')) {
+      for (const highlight of [...highlights].reverse()) {
+        const left = Math.max(0, highlight.start - start);
+        const right = Math.min(node.length, highlight.end - start);
+        if (left >= right) continue;
+        const range = document.createRange();
+        range.setStart(node, left);
+        range.setEnd(node, right);
+        range.surroundContents(document.createElement('mark'));
+      }
+    }
+    start = end;
+  }
+  return fragment.innerHTML;
+}
+
+function highlightOptions(question) {
+  return ['passage', 'prompt'].flatMap(part => {
+    let content = question[part];
+    if (question.rich?.[part]) {
+      const template = document.createElement('template');
+      template.innerHTML = questionText(question, part);
+      content = template.content.textContent;
+    }
+    if (!content?.trim()) return [];
+    const segments = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('en', { granularity: 'sentence' }).segment(content)
+      : [{ index: 0, segment: content }];
+    return [...segments].filter(({ segment }) => segment.trim()).map(({ index, segment }) => {
+      const label = segment.trim().replace(/\s+/g, ' ');
+      return `<option value="${part}:${index}:${index + segment.length}">${part === 'passage' ? 'Passage' : 'Question'} · ${escape(label.slice(0, 92))}${label.length > 92 ? '…' : ''}</option>`;
+    });
+  }).join('');
+}
+
 function notesPane() {
   const annotation = questionAnnotation();
+  const options = highlightOptions(currentModule().questions[currentKey()]);
   return `<aside class="notes-popover" aria-label="Highlights and Notes"><div class="popover-head"><strong>Highlights &amp; Notes</strong>
     ${button(icon('close'), 'notes', 'popover-close', 'aria-label="Close highlights and notes"')}</div>
     <p>Select text in the passage or question to highlight it.</p>
     <div class="notes-actions">${button('Highlight', 'highlight', 'secondary small')}
     ${annotation?.highlights.length ? button('Clear highlights', 'clear-highlights', 'ghost small') : ''}</div>
+    ${options ? `<label class="field">Highlight with the keyboard<select id="highlight-range">${options}</select></label>${button('Highlight selected text', 'highlight-range', 'secondary small')}` : ''}
     <p class="notes-status" aria-live="polite"></p>
     <label class="field">Note for this question<textarea id="question-note" rows="4" maxlength="1500">${escape(annotation?.note)}</textarea></label></aside>`;
 }
@@ -641,7 +834,7 @@ function testHeader(inReview) {
   return `<header class="test-header">
     <div class="test-label"><strong title="Section ${testSection()}, Module ${sectionModule}: ${sectionName[m.section]}">Section ${testSection()}, Module ${sectionModule}: ${sectionName[m.section]}</strong>
     ${button('Directions ' + icon('chevron'), 'directions', 'directions-toggle', `aria-expanded="${testPopover === 'directions'}"`)}</div>
-    <div class="timer-box"><span id="clock" role="timer">${timerHidden ? icon('stopwatch') : clockText()}</span>${button(timerHidden ? 'Show' : 'Hide', 'timer', 'timer-toggle')}</div>
+    ${isPreview() ? '<span class="timer-box preview-status">Untimed preview</span>' : `<div class="timer-box"><span id="clock" role="timer">${timerHidden ? icon('stopwatch') : clockText()}</span>${button(timerHidden ? 'Show' : 'Hide', 'timer', 'timer-toggle')}</div>`}
     <div class="test-tools">${m.section === 'math' ? toolsButton('Calculator', 'calculator', 'calculator') + toolsButton('Reference', 'reference', 'reference') :
       inReview ? '' : toolsButton('Highlights &amp; Notes', 'notes', 'notes', `aria-expanded="${notesOpen}"`)}
     ${toolsButton('More', 'tools', 'more', `aria-expanded="${testPopover === 'tools'}"`)}</div>
@@ -651,6 +844,9 @@ function testHeader(inReview) {
     ${testPopover === 'tools' ? `<section class="more-popover" aria-label="More testing tools">
       ${!inReview ? button(readingGuide ? 'Turn Off Line Reader' : 'Line Reader', 'guide', 'ghost') : ''}
       ${!inReview && m.section === 'math' ? button('Highlights &amp; Notes', 'notes', 'ghost') : ''}
+      ${!inReview && (isPreview() || attempt.exam.accommodations?.readAloud) ? button(speech ? 'Stop reading' : 'Read aloud', 'speak', 'ghost', `aria-pressed="${Boolean(speech)}"`) : ''}
+      ${canPause() ? button('Pause practice', 'pause', 'ghost') : ''}
+      ${button('Keyboard shortcuts', 'shortcuts', 'ghost')}
       ${button('Exit to exam library', 'home', 'ghost')}</section>` : ''}</header>
     <div class="practice-banner">THIS IS A PRACTICE TEST</div>`;
 }
@@ -667,7 +863,7 @@ function testFooter(inReview) {
 function reviewModule() {
   return `<div class="exam-shell exam-review">${testHeader(true)}<main class="check-work" id="main-content">
     <h1>Check Your Work</h1><p>Review your answers, revisit marked questions, and answer anything you skipped. There’s no penalty for guessing.</p>
-    <p>When the timer reaches zero, you’ll move on automatically.</p>
+    ${isPreview() ? '' : '<p>When the timer reaches zero, you’ll move on automatically.</p>'}
     <section class="check-work-panel" aria-label="Module questions"><h2>${questionsTitle()}</h2>${tiles()}</section>
     </main>${testFooter(true)}</div>`;
 }
@@ -680,9 +876,7 @@ function testPage() {
   const isMC = q.choices.length > 0;
   const isNumericMath = m.section === 'math' && !isMC;
   const visual = m.section === 'rw' || isNumericMath || q.passage || q.rich?.passage || q.image;
-  const passage = q.rich?.passage
-    ? `<div class="passage-text">${questionText(q, 'passage')}</div>`
-    : `<div class="passage-text" data-annotate="passage">${annotatedText(q.passage, 'passage')}</div>`;
+  const passage = `<div class="passage-text" data-annotate="passage">${annotationContent(q, 'passage')}</div>`;
   const displayedSplit = Math.min(75, splitPosition + (notesOpen ? 17 : 0));
   return `<div class="exam-shell">${testHeader(false)}
     <main id="main-content" class="test-main ${visual ? '' : 'no-passage'}" style="--split:${displayedSplit}%">
@@ -692,10 +886,9 @@ function testPage() {
       <button type="button" class="split-handle" role="separator" aria-label="Resize reading and question panels" aria-controls="passage-panel" aria-orientation="vertical" aria-valuemin="${notesOpen ? 42 : 25}" aria-valuemax="75" aria-valuenow="${displayedSplit}">${icon('split')}</button>` : ''}
     <section class="test-question" aria-label="Question ${key + 1}"><div class="question-bar"><span class="number-tag">${key + 1}</span>
     ${button(icon('bookmark') + '<span>Mark for Review</span>', 'flag', 'flag-button', `aria-pressed="${flagged}"`)}
-    ${isMC ? button(icon('eliminator'), 'elimination', 'eliminate-toggle', `aria-label="Toggle option eliminator" aria-pressed="${eliminating}"`) : ''}</div>
+    ${isMC ? button(icon('eliminator') + '<span>Eliminate</span>', 'elimination', 'eliminate-toggle', `aria-label="Toggle option eliminator" aria-keyshortcuts="Control+Alt+O" aria-pressed="${eliminating}"`) : ''}</div>
     ${isNumericMath ? passage + imageMarkup(q) : ''}
-    ${q.rich?.prompt ? `<div class="prompt" role="heading" aria-level="1">${questionText(q, 'prompt')}</div>`
-      : `<h1 class="prompt" data-annotate="prompt">${annotatedText(q.prompt, 'prompt')}</h1>`}
+    ${q.rich?.prompt ? `<div class="prompt" role="heading" aria-level="1" data-annotate="prompt">${annotationContent(q, 'prompt')}</div>` : `<h1 class="prompt" data-annotate="prompt">${annotationContent(q, 'prompt')}</h1>`}
     ${isMC ? `<div class="choice-list" role="group" aria-label="Answer choices">${q.choices.map((_, i) => {
       const letter = letters[i];
       const removed = Boolean(crossed()[key]?.[letter]);
@@ -703,8 +896,8 @@ function testPage() {
         ${button(`<span class="letter">${letter}</span><span class="choice-text">${questionText(q, 'choices', i)}</span>`, 'choose', `choice ${selected === letter ? 'selected' : ''}`,
           `data-letter="${letter}" aria-pressed="${selected === letter}" ${removed ? 'disabled' : ''}`)}
         ${eliminating ? button(removed ? 'Undo' : `<span class="eliminate-letter">${letter}</span>`, 'cross', `eliminate ${removed ? 'undo' : ''}`, `data-letter="${letter}" aria-label="${removed ? 'Restore' : 'Eliminate'} choice ${letter}"`) : ''}</div>`;
-    }).join('')}</div>` : `<label class="field numeric"><span class="sr-only">Your answer</span><input autocomplete="off" spellcheck="false" id="numeric-answer" value="${escape(selected)}" maxlength="100" aria-describedby="numeric-hint">
-      <span id="numeric-hint">Answer Preview: <output id="answer-preview">${escape(selected)}</output></span></label>`}
+    }).join('')}</div>` : `<label class="field numeric"><span class="sr-only">Your answer</span><input autocomplete="off" spellcheck="false" id="numeric-answer" value="${escape(selected)}" maxlength="${satNumeric() ? 6 : 100}" aria-describedby="numeric-hint numeric-format" aria-invalid="${Boolean(satNumeric() && selected && !validSatResponse(selected))}">
+      <span id="numeric-hint">Answer preview <output id="answer-preview">${escape(selected)}</output></span><span id="numeric-format" class="numeric-format" aria-live="polite">${numericFormat(selected)}</span></label>`}
     ${notesOpen && !visual ? notesPane() : ''}</section></main>
     ${readingGuide ? `<aside class="reading-guide" aria-label="Line Reader" style="left:${lineReader.x}px;top:${lineReader.y}px">
     <div class="reader-toolbar"><button type="button" class="reader-handle" aria-label="Move line reader with arrow keys">⠿</button>
@@ -713,9 +906,15 @@ function testPage() {
     ${testFooter(false)}</div>`;
 }
 
+function numericFormat(value) {
+  if (!satNumeric()) return '';
+  return value && !validSatResponse(value) ? 'Enter an integer, decimal, or fraction. Use up to 5 characters, or 6 with a minus sign.' : '';
+}
+
 function navigateQuestion(index) {
   const m = currentModule();
   if (index < 0 || index >= m.questions.length) return;
+  stopSpeech();
   attempt.question = index;
   testPopover = '';
   attempt.phase = 'test';
@@ -723,6 +922,7 @@ function navigateQuestion(index) {
   show('test');
 }
 function goToReview() {
+  stopSpeech();
   attempt.phase = 'module-review';
   testPopover = '';
   timerHidden = false;
@@ -732,38 +932,80 @@ function goToReview() {
 function announce(message) {
   announcements.textContent = message;
 }
+
+function openShortcuts() {
+  dialog(`<h2>Keyboard shortcuts</h2><dl class="shortcut-guide">${shortcutGuide.map(([label, keys]) => `<div><dt>${label}</dt><dd><kbd>${keys}</kbd></dd></div>`).join('')}</dl><div class="actions">${button('Close', 'close', 'primary')}</div>`, 'Keyboard shortcuts');
+}
+
+function crossChoice(letter) {
+  if (!letters.includes(letter)) return;
+  if (view === 'drill') {
+    const session = drillSession();
+    if (!session?.item?.question.choices.length || session.checked) return;
+    const removed = toggleEliminated(session.crossed ??= {}, letter);
+    session.eliminating = true;
+    if (removed && session.response === letter) session.response = '';
+  } else {
+    if (view !== 'test' || !currentModule().questions[currentKey()].choices.length) return;
+    const key = currentKey();
+    const removed = toggleEliminated(crossed()[key] ??= {}, letter);
+    eliminating = true;
+    if (removed && responses()[key] === letter) delete responses()[key];
+  }
+  save();
+  show(view, 'cross', { letter });
+}
 function reviewResults() {
   const exam = result.exam;
-  const rows = exam.modules.flatMap((m, mi) => m.questions.map((q, qi) => {
-    const response = String(result.responses[mi][qi] ?? '').trim();
-    return { q, m, mi, qi, response, correct: gradeAnswer(q, response) };
-  }));
+  const report = getSatReport(exam, result.responses);
+  const { rows, sections, total } = report;
   const correct = rows.filter(row => row.correct).length;
-  const sections = Object.keys(sectionName).filter(section => rows.some(row => row.m.section === section));
-  const filtered = rows.filter(row => resultFilter === 'all' || (resultFilter === 'missed' ? !row.correct : row.m.section === resultFilter));
+  const estimate = total ?? (sections.length === 1 ? sections[0].estimate : null);
+  const filtered = rows.filter(row => resultFilter === 'all' || (resultFilter === 'missed' ? !row.correct : row.module.section === resultFilter));
+  const targeted = followupQuestions(report, studyPool());
   return shell(`<section class="panel results-summary"><p class="eyebrow">PRACTICE COMPLETE</p><h1>${escape(exam.title)}</h1>
-    <div class="score-figure">${correct}<span> / ${rows.length}</span></div><p>Correct answers · ${Math.round(correct / rows.length * 100)}% accuracy</p>
-    <div class="score-grid">${sections.map(section => {
-      const items = rows.filter(row => row.m.section === section);
-      return `<div><strong>${sectionName[section]}</strong><span>${items.filter(row => row.correct).length} / ${items.length} correct</span></div>`;
-    }).join('')}</div><div class="actions">${button('Back to exam library', 'home', 'primary')}</div></section>
+    ${estimate === null ? `<div class="score-figure">${correct}<span> / ${rows.length}</span></div>` : `<div class="score-figure">${estimate}<span> / ${total === null ? 800 : 1600}</span></div><p>Workbench score estimate</p>`}
+    <p>${estimate === null ? 'Correct answers' : `${correct} of ${rows.length} correct`} · ${Math.round(correct / rows.length * 100)}% accuracy</p>
+    <div class="score-grid">${sections.map(({ section, correct, count, estimate }) => `<div><strong>${sectionName[section]}</strong><span>${estimate === null ? '' : `${estimate} / 800 estimated · `}${correct} / ${count} correct</span></div>`).join('')}</div>
+    ${estimate === null ? '' : '<p class="study-caption">The Workbench estimate uses question difficulty, accuracy, and the route taken. Two pretest items per module are excluded from the estimate.</p>'}
+    <div class="actions">${targeted.length ? button(`Practice ${targeted.length} follow-up questions`, 'targeted-start', 'primary') : ''}${button('Download score report', 'report-download', 'secondary')}${button('Back to practice', 'home', 'ghost')}</div></section>
+    <section class="panel domain-report" aria-label="Performance by domain"><h2>Performance by domain</h2>${domainSummary(sections)}</section>
     <section class="library"><div class="section-head"><h2>Answer review</h2>
-    <label class="field">Filter<select id="result-filter"><option value="all">All questions</option><option value="missed" ${resultFilter === 'missed' ? 'selected' : ''}>Missed or skipped</option>${sections.map(section =>
+    <label class="field">Filter<select id="result-filter"><option value="all">All questions</option><option value="missed" ${resultFilter === 'missed' ? 'selected' : ''}>Missed or skipped</option>${sections.map(({ section }) =>
       `<option value="${section}" ${resultFilter === section ? 'selected' : ''}>${sectionName[section]}</option>`).join('')}</select></label></div>
-    <div class="review-list">${filtered.length ? filtered.map(({ q, m, mi, qi, response, correct: right }) => {
+    <div class="review-list">${filtered.length ? filtered.map(({ question: q, module: m, moduleIndex: mi, questionIndex: qi, response, correct: right, scored }) => {
       const answer = value => q.choices.length && letters.includes(value)
         ? `${value}. ${questionText(q, 'choices', letters.indexOf(value))}` : escape(value);
-      return `<details class="review-item"><summary><span>Module ${mi + 1} · Q${qi + 1} · ${escape(q.skill || sectionName[m.section])}${q.difficulty ? ` · <span class="question-difficulty">${escape(q.difficulty)}</span>` : ''}</span><span class="badge ${right ? 'correct' : 'incorrect'}">${right ? 'Correct' : response ? 'Incorrect' : 'Skipped'}</span></summary>
+      return `<details class="review-item"><summary><span>Module ${mi + 1} · Q${qi + 1} · ${escape(q.skill || sectionName[m.section])}${q.difficulty ? ` · <span class="question-difficulty">${escape(q.difficulty)}</span>` : ''}${scored ? '' : ' · Pretest item'}</span><span class="badge ${right ? 'correct' : 'incorrect'}">${right ? 'Correct' : response ? 'Incorrect' : 'Skipped'}</span></summary>
       <div class="review-content">${q.passage || q.rich?.passage ? `<div class="passage-text">${questionText(q, 'passage')}</div>` : ''}${imageMarkup(q)}
-      <div class="prompt">${questionText(q, 'prompt')}</div>${q.choices.length ? `<ol type="A">${q.choices.map((_, i) => `<li>${questionText(q, 'choices', i)}</li>`).join('')}</ol>` : ''}
+      <div class="prompt">${questionText(q, 'prompt')}</div>${q.choices.length ? `<ol type="A" class="option-review">${q.choices.map((_, i) => `<li><div>${questionText(q, 'choices', i)}</div><small>${letters[i] === q.answer ? 'Correct answer' : 'Incorrect option'}${letters[i] === response ? ' · Your choice' : ''}</small>${q.rationales?.[i] ? `<p>${escape(q.rationales[i])}</p>` : ''}</li>`).join('')}</ol>` : ''}
       <div><strong>Your answer:</strong> ${response ? answer(response) : 'Skipped'}</div><div><strong>Correct answer:</strong> ${answer(q.answer)}</div>
       ${q.explanation || q.rich?.explanation ? `<div class="passage-text">${questionText(q, 'explanation')}</div>` : ''}</div></details>`;
     }).join('') : '<p class="notice">No questions match this filter.</p>'}</div></section>`);
 }
 
+function domainSummary(sections) {
+  return `<div class="domain-grid">${sections.map(({ section, domains }) => `<section><h3>${sectionName[section]}</h3><ul>${domains.map(({ skill, correct, count }) => `<li><span>${escape(skill)}</span><strong>${correct} / ${count}</strong></li>`).join('')}</ul></section>`).join('')}</div>`;
+}
+
+function downloadReport() {
+  const { exam, responses, finished } = result;
+  const { rows, sections, total } = getSatReport(exam, responses);
+  const title = escape(exam.title);
+  const body = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
+    <style>body{font:16px/1.5 system-ui;max-width:850px;margin:2rem auto;padding:0 1rem;color:#182833}h1,h2{line-height:1.2}table{border-collapse:collapse;width:100%;margin-bottom:2rem}caption{text-align:left;font-weight:700}td,th{text-align:left;padding:.45rem;border-bottom:1px solid #ccc}.domain-grid li span{margin-inline-end:1rem}@media print{tr{break-inside:avoid}}</style>
+    <h1>${title}</h1><p>${escape(new Date(finished).toLocaleDateString())} · ${rows.filter(row => row.correct).length} of ${rows.length} correct</p>
+    ${total === null ? '' : `<p><strong>Workbench score estimate</strong> ${total} / 1600</p>`}
+    <ul>${sections.map(({ section, correct, count, estimate }) => `<li>${sectionName[section]} · ${correct} / ${count} correct${estimate === null ? '' : ` · ${estimate} / 800 estimated`}</li>`).join('')}</ul>
+    <h2>Performance by domain</h2>${domainSummary(sections)}
+    <h2>Answer summary</h2><table><thead><tr><th>Module</th><th>Question</th><th>Domain</th><th>Entered</th><th>Answer</th><th>Result</th></tr></thead><tbody>${rows.map(({ moduleIndex, questionIndex, question, response, correct, scored }) => `<tr><td>${moduleIndex + 1}</td><td>${questionIndex + 1}</td><td>${escape(question.skill)}</td><td>${escape(response || 'Skipped')}</td><td>${escape(question.answer)}</td><td>${correct ? 'Correct' : response ? 'Incorrect' : 'Skipped'}${scored ? '' : ' · Pretest'}</td></tr>`).join('')}</tbody></table>
+    <p>Independent SAT practice by Module</p></html>`;
+  download(body, 'module-sat-score-report.html', 'text/html;charset=utf-8');
+}
+
 
 const views = {
-  home, builder, ready, break: breakPage, test: testPage, 'module-review': reviewModule, results: reviewResults,
+  home, builder, ready, break: breakPage, paused: pausedPage, 'preview-complete': previewComplete, 'sat-setup': satSetup, test: testPage, 'module-review': reviewModule, results: reviewResults,
   'study-setup': () => libraryFrame(studyViews.setup(studyPool(), studyFilters, generatedQuestionCount)),
   'timed-setup': () => libraryFrame(studyViews.timed()),
   drill: () => libraryFrame(studyViews.drill(drillSession(), study, dueItems(studyPool(), study.records).length, drillMode === 'free' && drillPool().length > 1, drillMode)),
@@ -771,12 +1013,30 @@ const views = {
 };
 function show(next, focusAction, focusAttributes = {}) {
   const changed = view !== next;
+  if (changed && view === 'test') stopSpeech();
   if (changed && view === 'drill') resetMathTools();
   const keepPosition = !changed && next === 'test' && focusAction;
   const panels = ['.test-main', '.test-passage', '.test-question'];
   const positions = keepPosition ? panels.map(selector => app.querySelector(selector)?.scrollTop ?? 0) : [];
   view = next;
   app.innerHTML = views[view]();
+  for (const image of app.querySelectorAll('.question-rich .question-figure')) {
+    const choice = image.closest('.choice');
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.className = 'figure-open';
+    control.dataset.action = 'figure';
+    control.setAttribute('aria-label', `Enlarge figure. ${image.alt}`);
+    if (choice) {
+      if (choice.parentElement.querySelector('.figure-open')) continue;
+      control.textContent = 'Enlarge figure';
+      control.classList.add('figure-choice');
+      choice.parentElement.append(control);
+    } else if (!image.closest('button, label')) {
+      image.replaceWith(control);
+      control.append(image);
+    }
+  }
   if (keepPosition) panels.forEach((selector, i) => {
     const panel = app.querySelector(selector);
     if (panel) panel.scrollTop = positions[i];
@@ -786,8 +1046,8 @@ function show(next, focusAction, focusAttributes = {}) {
     const target = [...app.querySelectorAll('[data-action]')].find(node =>
       node.dataset.action === focusAction && Object.entries(focusAttributes).every(([k, v]) => node.dataset[k] === v));
     target?.focus({ preventScroll: true });
-  } else if (changed) {
-    const heading = app.querySelector('main h1');
+  } else if (changed || next === 'test') {
+    const heading = app.querySelector('main h1, main [role="heading"][aria-level="1"]');
     heading?.setAttribute('tabindex', '-1');
     heading?.focus({ preventScroll: true });
   }
@@ -865,7 +1125,7 @@ app.addEventListener('click', event => {
   if (!trigger || trigger.disabled) return;
   const { action, id, index, letter, dir } = trigger.dataset;
   const modal = trigger.closest('dialog');
-  if (activeTimedView() && Date.now() >= attempt.deadline) {
+  if (activeTimedView() && timedOut(attempt)) {
     clock();
     return;
   }
@@ -874,20 +1134,24 @@ app.addEventListener('click', event => {
     return;
   }
   switch (action) {
-    case 'home': if (activeTimedView()) { testPopover = ''; resetMathTools(); } show('home'); break;
+    case 'home':
+      if (canPause() && (activeTimedView() || view === 'break') && pauseAttempt(attempt)) save();
+      if (activeTimedView()) { testPopover = ''; resetMathTools(); }
+      show('home');
+      break;
     case 'progress': show('progress'); break;
     case 'timed-setup': show('timed-setup'); break;
     case 'start-timed': {
       const { section, count } = trigger.dataset;
-      const exam = timedExam(section, Number(count), defaultPool.filter(item => item.section === section).map(item => item.question), makeId());
-      if (exam) startExam(exam);
+      if (Number(count) === 2) { satSetupSection = section; show('sat-setup'); break; }
+      const exam = timedExam(section, 1, defaultPool.filter(item => item.section === section).map(item => item.question), makeId());
+      if (exam) startExam({ ...exam, mode: 'timed' });
       break;
     }
-    case 'start-full-sat': {
-      const id = makeId();
-      const rw = timedExam('rw', 2, defaultPool.filter(item => item.section === 'rw').map(item => item.question), id);
-      const math = timedExam('math', 2, defaultPool.filter(item => item.section === 'math').map(item => item.question), id);
-      if (rw && math) startExam({ id, title: 'Full SAT practice test', breakMinutes: 10, modules: [...rw.modules, ...math.modules] });
+    case 'start-full-sat': startSat(); break;
+    case 'sat-accommodations': {
+      satSetupSection = '';
+      show('sat-setup');
       break;
     }
     case 'study-setup': openStudySetup(study.filters); break;
@@ -895,6 +1159,9 @@ app.addEventListener('click', event => {
     case 'study-resume': drillMode = 'free'; if (drillSession()?.item) show('drill'); break;
     case 'study-review': startDrill('review'); break;
     case 'study-next': nextDrill(); break;
+    case 'targeted-start': startFollowup(); break;
+    case 'targeted-resume': drillMode = 'targeted'; if (drillSession()?.item) show('drill'); break;
+    case 'report-download': downloadReport(); break;
     case 'account': accountDialog(); break;
     case 'clerk-login': void runAccountAction(modal, async () => {
       await connectClerk();
@@ -948,12 +1215,25 @@ app.addEventListener('click', event => {
     case 'delete': confirmAction('Delete this exam?', 'This removes the saved exam from this browser. Previous attempts stay in your results.', 'confirm-delete', 'Delete exam'); break;
     case 'confirm-delete': exams = exams.filter(exam => exam.id !== editId); save(); show('home'); break;
     case 'start': { const exam = getExam(id); if (exam) startExam(exam); break; }
+    case 'preview': startExam({
+      ...EXAMPLE_EXAM, title: 'SAT test preview', mode: 'preview', breakMinutes: 0,
+      modules: Object.keys(sectionName).map(section => ({ section, minutes: 1, questions: EXAMPLE_EXAM.modules.filter(module => module.section === section).flatMap(module => module.questions) })),
+    }); break;
     case 'replace-attempt': if (replacementExam) beginAttempt(replacementExam); break;
     case 'resume': replacementExam = undefined; modal?.close(); resumeAttempt(); break;
     case 'launch': launchModule(); break;
     case 'end-break': attempt.phase = 'ready'; attempt.deadline = 0; save(); show('ready'); break;
+    case 'pause':
+      if (pauseAttempt(attempt)) { testPopover = ''; resetMathTools(); save(); show('paused'); }
+      break;
+    case 'continue-timer':
+      if (continueAttempt(attempt)) { save(); show(attempt.phase); }
+      break;
     case 'timer': timerHidden = !timerHidden; trigger.textContent = timerHidden ? 'Show' : 'Hide'; clock(); break;
     case 'calculator': case 'reference': openMathTool(action); break;
+    case 'figure': openFigure(trigger); break;
+    case 'speak': speakQuestion(); break;
+    case 'shortcuts': openShortcuts(); break;
     case 'directions': case 'tools': case 'navigator':
       testPopover = testPopover === action ? '' : action;
       show(view, action);
@@ -964,6 +1244,14 @@ app.addEventListener('click', event => {
       show('test', currentModule().section === 'rw' ? 'notes' : 'tools');
       break;
     case 'highlight': highlightSelection(); break;
+    case 'highlight-range': {
+      const [part, start, end] = app.querySelector('#highlight-range').value.split(':');
+      addHighlight(part, Number(start), Number(end));
+      show('test', 'highlight-range');
+      app.querySelector('#highlight-range').value = `${part}:${start}:${end}`;
+      announce('Selected text highlighted.');
+      break;
+    }
     case 'clear-highlights':
       questionAnnotation(true).highlights = [];
       save();
@@ -985,7 +1273,13 @@ app.addEventListener('click', event => {
       else navigateQuestion(currentKey() + 1);
       break;
     case 'flag': flags()[currentKey()] = !flags()[currentKey()]; save(); show('test', 'flag'); break;
-    case 'elimination': eliminating = !eliminating; show('test', 'elimination'); break;
+    case 'elimination':
+      if (view === 'drill') {
+        drillSession().eliminating = !drillSession().eliminating;
+        save();
+      } else eliminating = !eliminating;
+      show(view, 'elimination');
+      break;
     case 'choose':
       if (responses()[currentKey()] === letter) delete responses()[currentKey()];
       else responses()[currentKey()] = letter;
@@ -993,12 +1287,7 @@ app.addEventListener('click', event => {
       show('test', 'choose', { letter });
       break;
     case 'cross': {
-      const key = currentKey();
-      const options = crossed()[key] ??= {};
-      options[letter] = !options[letter];
-      if (options[letter] && responses()[key] === letter) delete responses()[key];
-      save();
-      show('test', 'cross', { letter });
+      crossChoice(letter);
       break;
     }
     case 'submit-module': {
@@ -1014,13 +1303,16 @@ app.addEventListener('click', event => {
 app.addEventListener('input', event => {
   const el = event.target;
   if (view === 'drill' && el.name === 'response' && !drillSession()?.checked) {
+    el.setCustomValidity('');
     drillSession().response = el.value;
     save();
   }
   if (el.id === 'numeric-answer' && activeTimedView()) {
-    if (Date.now() >= attempt.deadline) { clock(); return; }
+    if (timedOut(attempt)) { clock(); return; }
     responses()[currentKey()] = el.value;
     app.querySelector('#answer-preview').textContent = el.value;
+    app.querySelector('#numeric-format').textContent = numericFormat(el.value);
+    el.setAttribute('aria-invalid', String(Boolean(numericFormat(el.value))));
     save();
   }
   if (el.id === 'question-note' && view === 'test') { questionAnnotation(true).note = el.value; save(); }
@@ -1114,11 +1406,25 @@ app.addEventListener('submit', event => {
       startExam(exam);
     } else if (matching.length) startDrill('free', studyFilters);
   }
+  if (kind === 'sat') {
+    const settings = practiceSettings({
+      timeMultiplier: fields.get('timeMultiplier'), breaks: fields.get('breaks'), readAloud: fields.has('readAloud'),
+    });
+    startSat(settings, satSetupSection);
+  }
   if (kind === 'answer') {
     const session = drillSession();
     const response = String(fields.get('response') ?? '').trim();
-    if (!session?.item || session.checked || !response) return;
-    session.correct = recordAnswer(study, session.item, response);
+    if (!session?.item || session.checked || !response || session.crossed?.[response]) return;
+    const question = session.item.question;
+    if (session.mode === 'targeted' && !question.choices.length && !validSatResponse(response)) {
+      const input = form.elements.response;
+      input.setCustomValidity('Use up to five characters, or six including a minus sign. Enter an integer, decimal, or fraction.');
+      input.reportValidity();
+      return;
+    }
+    const correct = session.mode === 'targeted' ? gradeExamQuestion({ mode: 'sat' }, question, response) : undefined;
+    session.correct = recordAnswer(study, session.item, response, Date.now(), correct);
     session.response = response;
     session.checked = true;
     session.answered++;
@@ -1143,6 +1449,12 @@ function highlightSelection() {
   const start = before.toString().length;
   const end = start + range.toString().length;
   const part = container.dataset.annotate;
+  addHighlight(part, start, end);
+  selection.removeAllRanges();
+  show('test', 'highlight');
+}
+
+function addHighlight(part, start, end) {
   const annotation = questionAnnotation(true);
   const spans = [...annotation.highlights.filter(item => item.part === part), { part, start, end }].sort((a, b) => a.start - b.start);
   const merged = [];
@@ -1152,9 +1464,7 @@ function highlightSelection() {
     else merged.push({ ...span });
   }
   annotation.highlights = [...annotation.highlights.filter(item => item.part !== part), ...merged];
-  selection.removeAllRanges();
   save();
-  show('test', 'highlight');
 }
 
 function resizeSplit(main, handle, position) {
@@ -1216,6 +1526,35 @@ app.addEventListener('keydown', event => {
   if (!(event.key in positions)) return;
   event.preventDefault();
   resizeSplit(event.target.closest('.test-main'), event.target, positions[event.key]);
+});
+
+document.addEventListener('keydown', event => {
+  if (!['test', 'module-review', 'drill', 'break', 'paused'].includes(view) || document.querySelector('dialog[open]')) return;
+  if (event.key === 'F1') { event.preventDefault(); openShortcuts(); return; }
+  const shortcut = practiceShortcut(event);
+  if (!shortcut) return;
+  let { action, letter } = shortcut;
+  if (view === 'paused' && action === 'pause') action = 'continue-timer';
+  if (view === 'module-review') action = ({ previous: 'back-test', next: 'submit-module' })[action] ?? action;
+  if (action === 'cross' && !timedOut(attempt ?? {}) && (view === 'test' || view === 'drill')) {
+    event.preventDefault();
+    crossChoice(letter);
+    return;
+  }
+  if (view === 'drill' && action === 'choose') {
+    const input = app.querySelector(`input[name="response"][value="${letter}"]:not(:disabled)`);
+    if (input) { event.preventDefault(); input.click(); input.focus(); }
+    return;
+  }
+  const direct = app.querySelector(`[data-action="${action}"]${letter ? `[data-letter="${letter}"]` : ''}:not(:disabled)`);
+  if (direct) { event.preventDefault(); direct.click(); return; }
+  const inMore = view === 'test' && ['guide', 'notes', 'speak', 'pause'].includes(action);
+  if (inMore || view === 'module-review' && action === 'pause') {
+    const tools = app.querySelector('[data-action="tools"]');
+    if (testPopover !== 'tools') tools?.click();
+    const control = app.querySelector(`[data-action="${action}"]`);
+    if (control) { event.preventDefault(); control.click(); }
+  }
 });
 
 
