@@ -251,4 +251,3 @@ const invokedDirectly = process.argv[1] && import.meta.url === pathToFileURL(pat
 if (invokedDirectly) {
   convert(parseArgs(process.argv.slice(2))).catch(error => { console.error(`convert: ${error.message}`); process.exitCode = 1; });
 }
-
