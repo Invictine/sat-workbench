@@ -8,18 +8,25 @@ export function createPracticeViews({ button, escape, imageMarkup, icon, questio
   const sectionLabel = section => SAT_FORMAT[section]?.name;
   const option = (value, label, selected) => `<option value="${escape(value)}" ${value === selected ? 'selected' : ''}>${escape(label)}</option>`;
 
-  function overview(study, due) {
+  function overview(study, due, resume = '') {
     const done = study.days[studyDay()] ?? 0;
     return `<section class="study-overview" aria-labelledby="study-title">
-      <div class="study-hero"><div><h1 id="study-title">SAT practice</h1><p>Practice by topic, test your pacing, and revisit missed questions.</p></div>
-      <section class="goal-card" aria-label="Daily question goal"><div class="goal-top"><h2>Daily goal</h2><span><strong data-today-count>${done}</strong> / ${study.goal} questions</span></div>
+      <div class="study-hero"><div class="hero-copy"><h1 id="study-title">Practice the SAT.</h1><p>Take a full test under exam timing, or work on one topic at a time.</p>
+        <div class="actions">${button('Start full-length SAT', 'start-full-sat', 'primary hero-start')}${button('Try the preview', 'preview', 'ghost hero-preview')}</div></div>
+        <div class="mock-plan" aria-label="Full-length SAT format"><div class="mock-plan-top"><span>Test format</span><span>98 questions</span></div>
+          <div class="mock-track"><div><strong>Reading &amp; Writing</strong><span>64 min</span></div><div class="track-modules"><span>32 min</span><span>32 min</span></div></div>
+          <div class="mock-break"><span></span>10-minute break<span></span></div>
+          <div class="mock-track mock-math"><div><strong>Math</strong><span>70 min</span></div><div class="track-modules"><span>35 min</span><span>35 min</span></div></div></div></div>
+      ${resume}
+      <div class="practice-desk"><section aria-labelledby="practice-options"><h2 id="practice-options">Build your practice</h2><div class="study-paths">
+        <div class="practice-path"><span class="path-icon">${icon('exam')}</span><div><h3>Free-range practice</h3><p>Choose your topics and get feedback as you go.</p></div><div class="actions">${button(study.session?.mode === 'free' ? 'Resume practice' : 'Choose questions', study.session?.mode === 'free' ? 'study-resume' : 'study-setup', 'secondary small')}${study.session?.mode === 'free' ? button('Change filters', 'study-setup', 'ghost small') : ''}</div></div>
+        <div class="practice-path"><span class="path-icon">${icon('stopwatch')}</span><div><h3>Timed practice</h3><p>Practice a module, a section, or with extended time.</p></div>${button('Timing options', 'timed-setup', 'secondary small')}</div>
+        <div class="practice-path"><span class="path-icon">${icon('bookmark')}</span><div><h3>Spaced review</h3><p><strong data-due-count>${due}</strong> questions due for review.</p></div>${button(study.reviewSession?.item ? 'Resume review' : 'Review questions', 'study-review', 'secondary small', due || study.reviewSession?.item ? '' : 'disabled')}</div>
+        ${study.targetedSession?.item ? `<div class="practice-path"><span class="path-icon">${icon('pin')}</span><div><h3>Follow-up practice</h3><p>Return to the questions picked from your results.</p></div>${button('Resume follow-up', 'targeted-resume', 'secondary small')}</div>` : ''}
+      </div></section>
+      <section class="goal-card" aria-label="Daily question goal"><h2>Daily goal</h2><div class="goal-figure"><strong data-today-count>${done}</strong><span>of ${study.goal} questions</span></div>
       <progress value="${Math.min(done, study.goal)}" max="${study.goal}" aria-label="Daily question goal progress"></progress>
-      <form data-study-form="goal" class="goal-form"><label for="study-goal">Questions per day</label><input id="study-goal" name="goal" type="number" min="1" max="500" value="${study.goal}" required><button class="btn secondary small" type="submit">Save goal</button></form></section></div>
-      <div class="study-paths">
-        <div><h2>Free-range practice</h2><p>Mix topics and difficulty levels for free practice or a custom test.</p>${button(study.session?.mode === 'free' ? 'Resume practice' : 'Choose questions', study.session?.mode === 'free' ? 'study-resume' : 'study-setup', 'primary small')}${study.session?.mode === 'free' ? button('Choose questions', 'study-setup', 'ghost small') : ''}</div>
-        <div><h2>Timed practice</h2><p>Take a full-length adaptive SAT or practice a section.</p><div class="actions">${button('Full-length SAT', 'start-full-sat', 'primary small')}${button('Timed practice options', 'timed-setup', 'ghost small')}</div></div>
-        <div><h2>Spaced review</h2><p>Questions due for review <strong data-due-count>${due}</strong></p>${button(study.reviewSession?.item ? 'Resume review' : 'Review due questions', 'study-review', 'secondary small', due || study.reviewSession?.item ? '' : 'disabled')}</div>
-      </div>${study.targetedSession?.item ? `<div class="study-settings-footer"><p>Follow-up practice in progress</p>${button('Resume follow-up', 'targeted-resume', 'secondary small')}</div>` : ''}</section>`;
+      <form data-study-form="goal" class="goal-form"><label for="study-goal">Questions per day</label><div><input id="study-goal" name="goal" type="number" min="1" max="500" value="${study.goal}" required><button class="btn secondary small" type="submit">Save goal</button></div></form></section></div></section>`;
   }
 
   function setup(items, filters, questionCount = 20) {

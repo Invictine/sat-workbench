@@ -12,6 +12,7 @@ import { revealBuilderError } from './builder-ui.js';
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { createAccountSync, requestApi } from './account-sync.js';
 import { loadClerk } from './clerk-client.js';
+import { prepareGoogleSignIn, signInWithGoogle } from './google-client.js';
 import { validSatResponse } from './numeric-response.js';
 import { breakAfter, continueAttempt, followupQuestions, getSatReport, gradeExamQuestion, makeSatExam, pauseAttempt, practiceSettings, routeSatModule, timedOut } from './sat-exam.js';
 import { practiceShortcut, shortcutGuide, toggleEliminated } from './practice-controls.js';
@@ -30,6 +31,7 @@ let accountSync = null;
 let authAvailable = false;
 let authBusy = false;
 let githubOAuth = false;
+let googleOAuth;
 let publishableKey;
 let clerk;
 let clerkSessionChanged = false;
@@ -87,25 +89,48 @@ function escape(value) {
 }
 const count = exam => exam.modules.reduce((sum, m) => sum + m.questions.length, 0);
 const duration = exam => exam.modules.reduce((sum, m) => sum + m.minutes, 0);
-const brand = '<span class="brand-mark" aria-hidden="true">▤</span><span class="brand-name">Module<span class="brand-period">.</span></span>';
+const brand = '<span class="brand-mark" aria-hidden="true"></span><span class="brand-name">Module</span>';
 const button = (label, action, cls = 'secondary', extra = '') =>
   `<button type="button" class="btn ${cls}" data-action="${action}" ${extra}>${label}</button>`;
 const questionText = createQuestionText(escape);
 const studyViews = createPracticeViews({ button, escape, imageMarkup, icon, questionText });
 const accountButton = () => authAvailable ? button(account ? 'Account' : 'Sign in', 'account', 'secondary small account-button') : '';
-const shell = content => `<header class="shell-header"><div class="shell-inner">
-  <button type="button" class="brand" data-action="home" aria-label="Module home">${brand}</button>
-  <nav class="shell-nav" aria-label="Main navigation">${button('Exam library', 'home', 'ghost small')}${button('Import questions', 'import', 'secondary small')}${accountButton()}</nav>
-  </div></header><main class="page" id="main-content">${storageWarning ? `<p class="notice">${escape(storageWarning)}</p>` : ''}${content}</main>
-  <footer class="site-footer"><span>Module · Independent SAT practice</span><span>${account ? 'Account progress and exams sync when online' : 'Exams and results saved in this browser'}</span></footer>`;
+
+function siteHeader() {
+  const section = ['library', 'builder', 'results'].includes(view) ? 'library' : view === 'progress' ? 'progress' : 'home';
+  const current = target => target === section ? 'aria-current="page"' : '';
+  return `<header class="site-header"><div class="site-bar">
+    <button type="button" class="brand" data-action="home" aria-label="Module home">${brand}</button>
+    <nav class="site-nav" aria-label="Main navigation">${button('Practice', 'home', 'ghost', current('home'))}${button('Your tests', 'library', 'ghost', current('library'))}${button('Progress', 'progress', 'ghost', current('progress'))}</nav>
+    <div class="site-actions">${button(icon('upload') + '<span>Import</span>', 'import', 'ghost small site-import', 'aria-label="Import questions"')}${accountButton()}</div>
+    </div></header>`;
+}
+
+function siteFrame(content, mainClass) {
+  return `<div class="library-shell">${siteHeader()}<main class="${mainClass}" id="main-content">
+    ${storageWarning ? `<p class="notice">${escape(storageWarning)}</p>` : ''}${content}</main>
+    <footer class="library-footer"><span>Module</span><span>Independent SAT practice</span></footer></div>`;
+}
+
+const shell = content => siteFrame(content, 'page');
 
 function libraryFrame(content) {
-  return `<div class="library-shell"><header class="library-header"><button type="button" class="brand" data-action="home" aria-label="Module home">${brand}</button>
-    <nav class="library-header-actions" aria-label="Practice navigation">${button('Practice', 'home', 'ghost small', view === 'home' ? 'aria-current="page"' : '')}${button('Progress', 'progress', 'ghost small', view === 'progress' ? 'aria-current="page"' : '')}${button('Import questions', 'import', 'ghost small')}${accountButton()}</nav></header>
-    <main class="library-main" id="main-content">${storageWarning ? `<p class="notice">${escape(storageWarning)}</p>` : ''}${content}</main>
-    <footer class="library-footer">Module · Independent SAT practice</footer></div>`;
+  return siteFrame(content, 'library-main');
 }
+
 function home() {
+  return libraryFrame(`${studyViews.overview(study, dueItems(studyPool(), study.records).length, attempt ? resumeCard() : '')}
+    <section class="home-library"><div><h2>Your test library</h2><p>${exams.length ? `${exams.length} saved ${exams.length === 1 ? 'test' : 'tests'}` : 'Build a test or bring your own questions.'}</p></div>
+    <div class="actions">${button('Open your tests', 'library', 'secondary')}${button('Create test', 'new', 'ghost')}</div></section>`);
+}
+
+function resumeCard() {
+  if (!attempt) return '';
+  return `<div class="resume-strip"><div class="resume-icon">${icon('stopwatch')}</div><div><h2>${escape(attempt.exam.title)}</h2>
+    <p>${attempt.phase === 'paused' ? 'Paused' : 'In progress'}. Module ${attempt.module + 1} of ${attempt.exam.modules.length}.</p></div>${button('Resume exam', 'resume', 'primary')}</div>`;
+}
+
+function testLibrary() {
   const examCards = exams.map(exam => `<article class="library-card">
     ${icon('exam')}<h3>${escape(exam.title)}</h3>
     <p>${count(exam)} questions · ${exam.modules.length} modules · ${duration(exam)} min</p>
@@ -114,19 +139,11 @@ function home() {
   const results = history.map((item, index) => `<article class="library-card">${icon('exam')}<h3>${escape(item.exam.title)}</h3>
     <p>${escape(new Date(item.finished).toLocaleDateString())}</p>
     <div class="actions">${button('View results', 'result', 'secondary small', `data-index="${index}"`)}</div></article>`).join('');
-  return libraryFrame(`${studyViews.overview(study, dueItems(studyPool(), study.records).length)}<section class="library-section"><div class="library-heading"><h2>Your Tests</h2>${button('Create test', 'new', 'secondary small')}</div>
-    <div class="library-cards">
-    ${attempt ? `<article class="library-card library-resume">${icon('stopwatch')}<h3>${escape(attempt.exam.title)}</h3>
-      <p>${attempt.phase === 'paused' ? 'Paused' : 'In progress'} · Module ${attempt.module + 1} of ${attempt.exam.modules.length}</p><div class="actions">${button('Resume exam', 'resume', 'primary small')}</div></article>` : ''}
-    ${examCards || (!attempt ? '<article class="library-card library-empty"><h3>You have no custom tests</h3><p>Import your questions or build an exam from scratch.</p></article>' : '')}</div>
-    </section>
-    <section class="library-section"><div class="library-heading"><h2>Practice and Prepare</h2></div><div class="library-cards">
-      <article class="library-card">${icon('exam')}<h3>Test Preview</h3><p>${count(EXAMPLE_EXAM)} sample questions · Untimed</p>
-      <div class="actions">${button('Start preview', 'preview', 'primary small')}${button('Customize sample', 'edit', 'ghost small', `data-id="${escape(EXAMPLE_EXAM.id)}"`)}</div></article>
-      <article class="library-card">${icon('upload')}<h3>Import Questions</h3><p>Upload or paste a CSV or JSON question bank.</p>
-      <div class="actions">${button('Import', 'import', 'secondary small', 'aria-label="Import questions"')}${button('CSV template', 'template', 'ghost small')}</div></article>
-    </div></section>
-    ${history.length ? `<section class="library-section"><div class="library-heading"><h2>Past Practice</h2></div><div class="library-cards">${results}</div></section>` : ''}`);
+  return libraryFrame(`<section class="study-page library-page"><div class="study-heading drill-heading"><div><h1>Your tests</h1><p>Start a saved test, edit your questions, or revisit a result.</p></div>
+    <div class="actions">${button('Import questions', 'import', 'secondary')}${button('Create test', 'new', 'primary')}</div></div>
+    ${resumeCard()}<section class="library-section"><div class="library-heading"><h2>Saved tests</h2></div>
+    <div class="library-cards">${examCards || `<article class="library-card library-empty"><h3>Make this library yours</h3><p>Import a question set or start with the sample test.</p><div class="actions">${button('Customize sample', 'edit', 'secondary', `data-id="${escape(EXAMPLE_EXAM.id)}"`)}${button('CSV template', 'template', 'ghost')}</div></article>`}</div></section>
+    <section class="library-section"><div class="library-heading"><h2>Past practice</h2></div><div class="library-cards">${results || '<p class="library-empty-message">Your results will appear here after you finish a timed test.</p>'}</div></section></section>`);
 }
 
 function studyPool() {
@@ -298,19 +315,20 @@ function accountDialog(message = '') {
   const close = button('Close', 'close', 'ghost small');
   if (!account) {
     const passkeys = browserSupportsWebAuthn();
-    const githubActions = githubOAuth ? `<div class="actions account-actions">${button('Continue with GitHub', 'github-login', 'primary')}</div>` : '';
-    const clerkActions = publishableKey ? `<div class="actions account-actions">${button('Continue with Clerk', 'clerk-login', 'primary')}</div>` : '';
-    const legacy = passkeys ? publishableKey
-      ? `<details class="account-register"><summary>Already have a Module passkey?</summary><div class="actions">${button('Use existing passkey', 'account-login', 'secondary')}</div></details>`
-      : `<div class="actions account-actions">${button('Sign in with a passkey', 'account-login', githubOAuth ? 'secondary' : 'primary')}</div>
-      <form data-account-form="register" class="account-register"><h3>New to Module?</h3>
-        <label class="field" for="account-name">Display name<input id="account-name" name="name" maxlength="60" autocomplete="nickname" required></label>
-        <button type="submit" class="btn secondary">Create account with a passkey</button></form>`
-      : '';
+    if (googleOAuth) void prepareGoogleSignIn(googleOAuth).catch(() => {});
+    const google = googleOAuth ? button('Continue with Google', 'google-login', 'primary') : '';
+    const github = githubOAuth ? button('Continue with GitHub', 'github-login', google ? 'secondary' : 'primary') : '';
+    const clerkMethod = publishableKey ? button('Continue with Clerk', 'clerk-login', google || github ? 'secondary' : 'primary') : '';
+    const social = Boolean(google || github || clerkMethod);
+    const passkeyForm = publishableKey ? '' : `<form data-account-form="register" class="account-register"><h3>Create a passkey account</h3>
+      <label class="field" for="account-name">Display name<input id="account-name" name="name" maxlength="60" autocomplete="nickname" required></label>
+      <button type="submit" class="btn secondary">Create passkey</button></form>`;
+    const legacy = passkeys ? `<details class="auth-passkeys" ${social ? '' : 'open'}><summary>Sign in with a passkey</summary>
+      ${button('Use existing passkey', 'account-login', 'secondary')}${passkeyForm}</details>` : '';
     dialog(`<div class="section-head"><h2>Sign in to Module</h2>${close}</div>
-      <p>${githubOAuth || publishableKey || passkeys ? 'Sync your tests and practice progress across devices.' : 'This browser does not support passkeys. You can still practice as a guest.'}</p>
-      ${githubActions}${clerkActions}${legacy}
-      <p data-account-error class="notice error" role="alert" ${message ? '' : 'hidden'}>${escape(message)}</p>`, 'Sign in to Module');
+      <p>${social || passkeys ? 'Save your tests and sync your practice across devices.' : 'This browser does not support passkeys. You can still practice as a guest.'}</p>
+      <p data-account-error class="notice error" role="alert" ${message ? '' : 'hidden'}>${escape(message)}</p>
+      ${social ? `<div class="account-methods">${google}${github}${clerkMethod}</div>` : ''}${legacy}`, 'Sign in to Module').classList.add('account-modal');
     return;
   }
   dialog(`<div class="section-head"><h2>Your account</h2>${close}</div><p class="account-name">${escape(account.name)}</p>
@@ -319,8 +337,8 @@ function accountDialog(message = '') {
     <div class="actions account-actions">${button('Retry sync', 'account-retry', 'secondary', 'data-sync-visible="pending large" hidden')}
     ${button('Keep this device’s progress', 'account-keep', 'primary', 'data-sync-visible="conflict" hidden')}
     ${button('Use account progress', 'account-remote', 'secondary', 'data-sync-visible="conflict" hidden')}
-    ${button('Sign in again', account.clerk ? 'clerk-login' : account.id.startsWith('github:') && githubOAuth ? 'github-login' : 'account-login', 'primary', 'data-sync-visible="expired" hidden')}
-    ${button('Sign out', 'account-logout', 'ghost')}</div>`, 'Your account');
+    ${button('Sign in again', account.clerk ? 'clerk-login' : account.id.startsWith('google:') && googleOAuth ? 'google-login' : account.id.startsWith('github:') && githubOAuth ? 'github-login' : 'account-login', 'primary', 'data-sync-visible="expired" hidden')}
+    ${button('Sign out', 'account-logout', 'ghost')}</div>`, 'Your account').classList.add('account-modal');
   updateSyncStatus();
 }
 
@@ -399,11 +417,12 @@ function applyClerkSessionChange() {
 
 async function reopenSession() {
   if (authBusy || account?.clerk || !/^https?:$/.test(location.protocol)) return;
-  const { user, clerkPublishableKey, githubOAuth: available } = await requestApi('/api/auth/session');
+  const { user, clerkPublishableKey, githubOAuth: available, googleOAuth: google } = await requestApi('/api/auth/session');
   authAvailable = true;
   githubOAuth = available === true;
+  googleOAuth = google;
   publishableKey = clerkPublishableKey;
-  if (user?.id.startsWith('github:')) {
+  if (user && /^(github|google):/.test(user.id)) {
     if (user.id !== account?.id) await openAccount(user);
     return;
   }
@@ -423,7 +442,9 @@ function finishGitHubSignIn() {
   const url = new URL(location.href);
   const status = url.searchParams.get('auth');
   if (!['github', 'github_failed', 'github_cancelled'].includes(status)) return;
+  const reason = url.searchParams.get('reason');
   url.searchParams.delete('auth');
+  url.searchParams.delete('reason');
   window.history.replaceState(window.history.state, '', url);
   if (status === 'github' && account?.id.startsWith('github:')) {
     announceAccountChange();
@@ -431,7 +452,17 @@ function finishGitHubSignIn() {
     if (transferableGuest) accountDialog();
     return;
   }
-  const message = status === 'github_cancelled' ? 'GitHub sign-in was cancelled.' : 'GitHub sign-in could not finish. Try again.';
+  const messages = {
+    state: 'Start GitHub sign-in again and keep this tab open until you return.',
+    expired: 'Your GitHub sign-in expired. Start again to get a fresh link.',
+    incomplete: 'GitHub did not complete the sign-in. Start again to retry.',
+    retry: 'GitHub could not exchange this sign-in. Start again to get a fresh link.',
+    'verify-email': 'Verify your primary email on GitHub before signing in again.',
+    provider: 'GitHub sign-in is temporarily unavailable. Try again in a moment.',
+    configuration: 'GitHub sign-in has a configuration problem. Choose another sign-in method for now.',
+    disabled: 'GitHub sign-in is unavailable. Choose another sign-in method for now.',
+  };
+  const message = status === 'github_cancelled' ? 'GitHub sign-in was cancelled.' : Object.hasOwn(messages, reason) ? messages[reason] : 'GitHub sign-in could not finish. Try again.';
   if (authAvailable && !account) accountDialog(message);
   else announce(message);
 }
@@ -447,8 +478,15 @@ async function runAccountAction(modal, action) {
     await action();
   } catch (error) {
     if (modal.isConnected) {
+      const googleMessage = {
+        'auth/popup-blocked': 'Allow pop-ups for Module, then try Google sign-in again.',
+        'auth/popup-closed-by-user': 'Google sign-in was cancelled.',
+        'auth/unauthorized-domain': 'Google sign-in is unavailable at this address.',
+        'auth/network-request-failed': 'Google sign-in lost its connection. Try again.',
+      };
       errorNode.textContent = error.name === 'NotAllowedError' || error.name === 'WebAuthnError'
-        ? 'The passkey request did not finish. Try again on this device or choose another passkey.' : error.message;
+        ? 'The passkey request did not finish. Try again on this device or choose another passkey.'
+        : (Object.hasOwn(googleMessage, error.code) ? googleMessage[error.code] : error.message);
       errorNode.hidden = false;
     }
   } finally {
@@ -490,7 +528,7 @@ async function importExams(modal, trigger) {
     exams = [...imported.map(exam => ({ ...exam, id: makeId() })), ...exams];
     save();
     modal.close();
-    show('home');
+    show('library');
     announce(`Imported ${imported.length === 1 ? imported[0].title : imported.length + ' exams'}.`);
   } catch (err) {
     error.hidden = false;
@@ -871,8 +909,8 @@ function testHeader(inReview) {
       ${!inReview && (isPreview() || attempt.exam.accommodations?.readAloud) ? button(speech ? 'Stop reading' : 'Read aloud', 'speak', 'ghost', `aria-pressed="${Boolean(speech)}"`) : ''}
       ${canPause() ? button('Pause practice', 'pause', 'ghost') : ''}
       ${button('Keyboard shortcuts', 'shortcuts', 'ghost')}
-      ${button('Exit to exam library', 'home', 'ghost')}</section>` : ''}</header>
-    <div class="practice-banner">THIS IS A PRACTICE TEST</div>`;
+      ${button('Exit to your tests', 'library', 'ghost')}</section>` : ''}</header>
+    <div class="practice-banner">Practice test</div>`;
 }
 function testFooter(inReview) {
   const length = currentModule().questions.length;
@@ -987,7 +1025,7 @@ function reviewResults() {
   const estimate = total ?? (sections.length === 1 ? sections[0].estimate : null);
   const filtered = rows.filter(row => resultFilter === 'all' || (resultFilter === 'missed' ? !row.correct : row.module.section === resultFilter));
   const targeted = followupQuestions(report, studyPool());
-  return shell(`<section class="panel results-summary"><p class="eyebrow">PRACTICE COMPLETE</p><h1>${escape(exam.title)}</h1>
+  return shell(`<section class="panel results-summary"><p class="eyebrow">Practice complete</p><h1>${escape(exam.title)}</h1>
     ${estimate === null ? `<div class="score-figure">${correct}<span> / ${rows.length}</span></div>` : `<div class="score-figure">${estimate}<span> / ${total === null ? 800 : 1600}</span></div><p>Workbench score estimate</p>`}
     <p>${estimate === null ? 'Correct answers' : `${correct} of ${rows.length} correct`} · ${Math.round(correct / rows.length * 100)}% accuracy</p>
     <div class="score-grid">${sections.map(({ section, correct, count, estimate }) => `<div><strong>${sectionName[section]}</strong><span>${estimate === null ? '' : `${estimate} / 800 estimated · `}${correct} / ${count} correct</span></div>`).join('')}</div>
@@ -1029,7 +1067,7 @@ function downloadReport() {
 
 
 const views = {
-  home, builder, ready, break: breakPage, paused: pausedPage, 'preview-complete': previewComplete, 'sat-setup': satSetup, test: testPage, 'module-review': reviewModule, results: reviewResults,
+  home, library: testLibrary, builder, ready, break: breakPage, paused: pausedPage, 'preview-complete': previewComplete, 'sat-setup': satSetup, test: testPage, 'module-review': reviewModule, results: reviewResults,
   'study-setup': () => libraryFrame(studyViews.setup(studyPool(), studyFilters, generatedQuestionCount)),
   'timed-setup': () => libraryFrame(studyViews.timed()),
   drill: () => libraryFrame(studyViews.drill(drillSession(), study, dueItems(studyPool(), study.records).length, drillMode === 'free' && drillPool().length > 1, drillMode)),
@@ -1083,7 +1121,7 @@ function storeDraft() {
     const updated = validateExam({ ...draft, id: editId ?? makeId() });
     exams = editId ? exams.map(item => item.id === editId ? updated : item) : [updated, ...exams];
     save();
-    show('home');
+    show('library');
     announce('Exam saved.');
   } catch (err) {
     revealBuilderError(error, err.message);
@@ -1158,10 +1196,10 @@ app.addEventListener('click', event => {
     return;
   }
   switch (action) {
-    case 'home':
+    case 'home': case 'library':
       if (canPause() && (activeTimedView() || view === 'break') && pauseAttempt(attempt)) save();
       if (activeTimedView()) { testPopover = ''; resetMathTools(); }
-      show('home');
+      show(action);
       break;
     case 'progress': show('progress'); break;
     case 'timed-setup': show('timed-setup'); break;
@@ -1187,6 +1225,14 @@ app.addEventListener('click', event => {
     case 'targeted-resume': drillMode = 'targeted'; if (drillSession()?.item) show('drill'); break;
     case 'report-download': downloadReport(); break;
     case 'account': accountDialog(); break;
+    case 'google-login': void runAccountAction(modal, async () => {
+      const { user } = await signInWithGoogle(googleOAuth, idToken => requestApi('/api/auth/google/session', { method: 'POST', body: { idToken } }));
+      if (account?.id !== user.id) await openAccount(user, true);
+      else await accountSync?.flush();
+      if (modal.isConnected && modal.open) modal.close();
+      announceAccountChange();
+      announce('Signed in with Google.');
+    }); break;
     case 'github-login': void runAccountAction(modal, async () => {
       const { authorizationUrl } = await requestApi('/api/auth/github/start', { method: 'POST' });
       const destination = new URL(authorizationUrl);
@@ -1236,7 +1282,7 @@ app.addEventListener('click', event => {
     case 'new': openBuilder(null); break;
     case 'edit': { const exam = getExam(id); if (exam) openBuilder(exam, exam === EXAMPLE_EXAM); break; }
     case 'cancel-edit': confirmAction('Leave the editor?', 'Unsaved edits will be discarded.', 'discard-edit', 'Discard edits'); break;
-    case 'discard-edit': show('home'); break;
+    case 'discard-edit': show('library'); break;
     case 'save': storeDraft(); break;
     case 'export': {
       const exam = getExam(editId);
@@ -1245,7 +1291,7 @@ app.addEventListener('click', event => {
       break;
     }
     case 'delete': confirmAction('Delete this exam?', 'This removes the saved exam from this browser. Previous attempts stay in your results.', 'confirm-delete', 'Delete exam'); break;
-    case 'confirm-delete': exams = exams.filter(exam => exam.id !== editId); save(); show('home'); break;
+    case 'confirm-delete': exams = exams.filter(exam => exam.id !== editId); save(); show('library'); break;
     case 'start': { const exam = getExam(id); if (exam) startExam(exam); break; }
     case 'preview': startExam({
       ...EXAMPLE_EXAM, title: 'SAT test preview', mode: 'preview', breakMinutes: 0,

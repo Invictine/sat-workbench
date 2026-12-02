@@ -2,6 +2,7 @@ import { getUser, handleAuth, json } from './auth.js';
 import { clerkPublishableKey, getClerkUser } from './clerk.js';
 import { handleProfile } from './profile.js';
 import { githubOAuthConfigured, handleGitHubOAuth } from './github-oauth.js';
+import { firebaseGoogleConfig, handleGoogleOAuth } from './google-oauth.js';
 
 export default {
   async fetch(request, env) {
@@ -13,11 +14,12 @@ export default {
     }
     try {
       if (url.pathname === '/api/auth/session' && request.method === 'GET') {
-        return json({ user: await getUser(request, env.DB), clerkPublishableKey: clerkPublishableKey(env), githubOAuth: githubOAuthConfigured(env) });
+        return json({ user: await getUser(request, env.DB), clerkPublishableKey: clerkPublishableKey(env), githubOAuth: githubOAuthConfigured(env), googleOAuth: firebaseGoogleConfig(env) });
       }
       if (url.pathname.startsWith('/api/auth/github/')) {
         return await handleGitHubOAuth(request, env, url, rp.origin);
       }
+      if (url.pathname === '/api/auth/google/session') return await handleGoogleOAuth(request, env);
       if (url.pathname.startsWith('/api/auth/')) {
         if (clerkPublishableKey(env) && url.pathname.startsWith('/api/auth/register/')) {
           return json({ error: 'Create your account with Clerk.' }, 403);

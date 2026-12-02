@@ -24,9 +24,9 @@ Adaptive tests show a Workbench estimate on the 200–800 section and 400–1600
 
 ## Sign in and sync
 
-When GitHub sign-in is configured, select **Sign in → Continue with GitHub**. Module uses your GitHub account ID to find your Workbench profile. Existing passkey accounts can still sign in with their original passkey. You can copy guest progress into a new GitHub profile.
+Select **Sign in** and choose Google, GitHub, or a passkey when the method is available. Your Workbench profile follows the account and sign-in method you used to create it. Existing passkey accounts use their original passkey. You can copy guest progress into a new profile.
 
-When Clerk is configured, open **Sign in** to create or access a Clerk account. Module syncs your custom tests, in-progress attempts, goals, filters, and review history to that account. If you already have a Module passkey, use **Already have a Module passkey?** to open your existing account and progress.
+When Clerk is configured, choose **Continue with Clerk** to create or access that account. Module syncs your custom tests, in-progress attempts, goals, filters, and review history. If you already have a Module passkey, open **Sign in with a passkey** and choose **Use existing passkey**.
 
 Guest practice stays in your browser. When you open an empty account, you can copy that browser’s guest progress into it. If another device saves while you have pending changes, open **Account** to choose which progress to keep.
 
@@ -49,6 +49,8 @@ The local build automatically includes the [downloaded 3,770-question bank](reso
 Run `npm ci`, `npx wrangler d1 migrations apply DB --remote`, and `npx wrangler deploy` from the project directory with an authenticated Cloudflare account. Wrangler rebuilds the app and deploys the static output, account API, and D1 binding. For a fork, create its own D1 database and update the binding and `APP_ORIGIN` in `wrangler.jsonc`. The passkey relying party is derived from that origin.
 
 For GitHub sign-in, [register a GitHub OAuth app](https://github.com/settings/applications/new) with the Workbench origin as its homepage and `<origin>/api/auth/github/callback` as its authorization callback. For the current site, the callback is `https://module-sat-practice.invictine.workers.dev/api/auth/github/callback`. Set `GITHUB_OAUTH_CLIENT_ID` and `GITHUB_OAUTH_CLIENT_SECRET` through Wrangler secrets. The sign-in button appears when both credentials are configured. For local testing, register a separate OAuth app for the local callback and put that app’s credentials in `.env.local`.
+
+Google sign-in uses a dedicated Firebase project. [Enable its Google provider](https://firebase.google.com/docs/auth/configure-providers-cli) and add the Workbench host to the Firebase Auth authorized domains. Set `FIREBASE_GOOGLE_CONFIG` to the Firebase Web App’s public SDK config JSON. The Worker verifies the Firebase Google identity before opening a Workbench session.
 
 For local Clerk sign-in, put the development instance's `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in `.env.local`. Run `npx wrangler d1 migrations apply DB --local` and `npx wrangler dev --ip localhost --port 8787 --var APP_ORIGIN:http://localhost:8787`, then open `http://localhost:8787`.
 

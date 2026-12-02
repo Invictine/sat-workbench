@@ -87,6 +87,14 @@ function callbackLocation(response) {
   return new URL(response.headers.get('location'), origin);
 }
 
+function assertFailure(response, reason) {
+  const location = callbackLocation(response);
+  assert.equal(response.status, 303);
+  assert.equal(location.searchParams.get('auth'), 'github_failed');
+  assert.equal(location.searchParams.get('reason'), reason);
+  assert.deepEqual([...location.searchParams.keys()].sort(), ['auth', 'reason']);
+}
+
 test('GitHub OAuth start issues a state cookie and stores only its hash with an S256 verifier', async () => {
   const { request, challenges } = fixture();
   const response = await request('/api/auth/github/start', {
@@ -127,7 +135,7 @@ test('GitHub OAuth rejects a state mismatch without consuming or clearing the in
 
   const response = await worker.fetch(callbackRequest(state, `${state}-wrong`), fx.env);
   assert.equal(response.status, 303);
-  assert.equal(callbackLocation(response).searchParams.get('auth'), 'github_failed');
+  assertFailure(response, 'state');
   assert.equal(fx.challenges.has(sha256(state)), true);
   assert.equal((response.headers.getSetCookie?.() ?? []).some(value => value.startsWith(`${stateCookieName}=`)), false);
   assert.equal(providerCalls, 0);
@@ -144,6 +152,7 @@ test('GitHub OAuth callback consumes state once, exchanges PKCE, and creates a n
     const url = new URL(input instanceof Request ? input.url : input);
     providerCalls.push({ url, init });
     if (url.hostname === 'github.com' && url.pathname === '/login/oauth/access_token') {
+      assert.equal(new Headers(init.headers).get('content-type'), 'application/x-www-form-urlencoded');
       const body = new URLSearchParams(init.body);
       assert.equal(body.get('code'), 'fixture-code');
       assert.equal(body.get('code_verifier'), saved.verifier);
@@ -176,11 +185,12 @@ test('GitHub OAuth callback consumes state once, exchanges PKCE, and creates a n
     user: { id: 'github:123456', name: 'SAT Student' },
     clerkPublishableKey: null,
     githubOAuth: true,
+    googleOAuth: null,
   });
 
   const replay = await worker.fetch(callbackRequest(state, state), fx.env);
   assert.equal(replay.status, 303);
-  assert.equal(callbackLocation(replay).searchParams.get('auth'), 'github_failed');
+  assertFailure(replay, 'expired');
   assert.equal(cookieValue(replay, stateCookieName), '');
   assert.equal(providerCalls.length, 2, 'replay does not contact GitHub');
 });
@@ -195,20 +205,19 @@ test('expired GitHub OAuth state fails closed and clears its cookie', async t =>
 
   const response = await worker.fetch(callbackRequest(state, state), fx.env);
   assert.equal(response.status, 303);
-  assert.equal(callbackLocation(response).searchParams.get('auth'), 'github_failed');
+  assertFailure(response, 'expired');
   assert.equal(cookieValue(response, stateCookieName), '');
   assert.equal(providerCalls, 0);
 });
 
-test('GitHub OAuth provider failure clears state without creating a user or session', async t => {
+test('invalid GitHub code maps to retry and clears state without creating an account', async t => {
   const fx = fixture();
   const start = await fx.request('/api/auth/github/start', { method: 'POST', headers: { Origin: origin } });
   const state = cookieValue(start, stateCookieName);
   t.mock.method(globalThis, 'fetch', async () => Response.json({ error: 'bad_verification_code' }, { status: 200 }));
 
   const response = await worker.fetch(callbackRequest(state, state), fx.env);
-  assert.equal(response.status, 303);
-  assert.equal(callbackLocation(response).searchParams.get('auth'), 'github_failed');
+  assertFailure(response, 'retry');
   assert.equal(cookieValue(response, stateCookieName), '');
   assert.deepEqual(fx.persisted.users, []);
   assert.deepEqual(fx.persisted.sessions, []);
@@ -226,4 +235,105 @@ test('GitHub access denial is reported as cancellation and clears the consumed s
   assert.equal(fx.challenges.has(sha256(state)), false);
   assert.deepEqual(fx.persisted.users, []);
   assert.deepEqual(fx.persisted.sessions, []);
+});
+
+test('GitHub token errors map through a strict reason allowlist without exposing provider text', async t => {
+  const cases = [
+    ['incorrect_client_credentials', 'configuration'],
+    ['redirect_uri_mismatch', 'configuration'],
+    ['unverified_user_email', 'verify-email'],
+    ['provider detail: client_secret=never-show-this', 'provider'],
+  ];
+  for (const [providerError, expectedReason] of cases) {
+    await t.test(`${providerError.split(':')[0]} => ${expectedReason}`, async subtest => {
+      const fx = fixture();
+      const start = await fx.request('/api/auth/github/start', { method: 'POST', headers: { Origin: origin } });
+      const state = cookieValue(start, stateCookieName);
+      subtest.mock.method(globalThis, 'fetch', async () => Response.json({
+        error: providerError,
+        error_description: 'client_secret=must-not-leak; code=private-code',
+      }));
+
+      const response = await worker.fetch(callbackRequest(state, state), fx.env);
+      assertFailure(response, expectedReason);
+      assert.doesNotMatch(response.headers.get('location'), /client_secret|must-not-leak|private-code/i);
+      assert.deepEqual(fx.persisted.users, []);
+      assert.deepEqual(fx.persisted.sessions, []);
+    });
+  }
+});
+
+test('GitHub callback classifies incomplete responses and clears the consumed state', async () => {
+  const fx = fixture();
+  const start = await fx.request('/api/auth/github/start', { method: 'POST', headers: { Origin: origin } });
+  const state = cookieValue(start, stateCookieName);
+
+  const response = await worker.fetch(callbackRequest(state, state, ''), fx.env);
+  assertFailure(response, 'incomplete');
+  assert.equal(cookieValue(response, stateCookieName), '');
+  assert.equal(fx.challenges.has(sha256(state)), false);
+});
+
+test('GitHub callback maps recognized provider errors and leaves cancellation unchanged', async t => {
+  const cases = [
+    ['redirect_uri_mismatch', 'configuration'],
+    ['bad_verification_code', 'retry'],
+    ['provider detail=private', 'incomplete'],
+  ];
+  for (const [providerError, reason] of cases) {
+    await t.test(`${providerError.split(/[ =]/)[0]} => ${reason}`, async () => {
+      const fx = fixture();
+      const start = await fx.request('/api/auth/github/start', { method: 'POST', headers: { Origin: origin } });
+      const state = cookieValue(start, stateCookieName);
+      const response = await worker.fetch(callbackRequest(state, state, `&error=${encodeURIComponent(providerError)}`), fx.env);
+      assertFailure(response, reason);
+      assert.equal(cookieValue(response, stateCookieName), '');
+    });
+  }
+
+  const fx = fixture();
+  const start = await fx.request('/api/auth/github/start', { method: 'POST', headers: { Origin: origin } });
+  const state = cookieValue(start, stateCookieName);
+  const cancelled = await worker.fetch(callbackRequest(state, state, '&error=access_denied'), fx.env);
+  assert.equal(cancelled.status, 303);
+  assert.equal(callbackLocation(cancelled).searchParams.get('auth'), 'github_cancelled');
+  assert.equal(callbackLocation(cancelled).searchParams.has('reason'), false);
+});
+
+test('provider transport, malformed response, and GitHub API failures map to provider', async t => {
+  const cases = [
+    ['unreachable token endpoint', async () => { throw new TypeError('client_secret=never-show-this'); }],
+    ['malformed token response', async () => new Response('not JSON')],
+    ['GitHub API rejection', async () => Response.json({ access_token: 'provider-token' }), async () => new Response('private detail', { status: 503 })],
+  ];
+  for (const [label, tokenFetch, profileFetch] of cases) {
+    await t.test(label, async subtest => {
+      const fx = fixture();
+      const start = await fx.request('/api/auth/github/start', { method: 'POST', headers: { Origin: origin } });
+      const state = cookieValue(start, stateCookieName);
+      subtest.mock.method(globalThis, 'fetch', async (...args) => {
+        const url = new URL(args[0] instanceof Request ? args[0].url : args[0]);
+        return url.hostname === 'github.com' ? tokenFetch(...args) : profileFetch?.(...args);
+      });
+
+      const response = await worker.fetch(callbackRequest(state, state), fx.env);
+      assertFailure(response, 'provider');
+      assert.doesNotMatch(response.headers.get('location'), /private detail|provider-token|client_secret/i);
+      assert.deepEqual(fx.persisted.users, []);
+      assert.deepEqual(fx.persisted.sessions, []);
+    });
+  }
+});
+
+test('missing GitHub credentials report disabled without exposing configuration', async () => {
+  const fx = fixture();
+  delete fx.env.GITHUB_OAUTH_CLIENT_ID;
+  delete fx.env.GITHUB_OAUTH_CLIENT_SECRET;
+  const start = await fx.request('/api/auth/github/start', { method: 'POST', headers: { Origin: origin } });
+  assert.equal(start.status, 503);
+  assert.deepEqual(await start.json(), { error: 'GitHub sign-in is unavailable.', reason: 'disabled' });
+
+  const response = await worker.fetch(new Request(`${origin}/api/auth/github/callback`), fx.env);
+  assertFailure(response, 'disabled');
+  assert.equal(cookieValue(response, stateCookieName), '');
 });
