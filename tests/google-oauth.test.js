@@ -105,7 +105,7 @@ test('Google session validates the ID token with Firebase then issues a namespac
     assert.equal(url.pathname, '/v1/accounts:lookup');
     assert.equal(url.searchParams.get('key'), config.apiKey);
     assert.equal(init.method, 'POST');
-    assert.equal(init.redirect, 'error');
+    assert.equal(init.redirect, 'manual');
     assert.equal(init.signal.aborted, false);
     assert.deepEqual(JSON.parse(init.body), { idToken: idToken() });
     return lookupResponse();

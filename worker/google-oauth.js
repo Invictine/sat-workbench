@@ -92,13 +92,13 @@ async function lookupGoogleUser(idToken, config) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idToken }),
-      redirect: 'error',
+      redirect: 'manual',
       signal: AbortSignal.timeout(8000),
     });
   } catch {
     return { status: 503, user: null };
   }
-  if (!response.ok) return { status: response.status >= 500 || response.status === 429 ? 503 : 401, user: null };
+  if (!response.ok) return { status: response.status >= 500 || response.status === 429 || response.status < 400 ? 503 : 401, user: null };
 
   let result;
   try {

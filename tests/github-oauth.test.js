@@ -150,6 +150,7 @@ test('GitHub OAuth callback consumes state once, exchanges PKCE, and creates a n
   const providerCalls = [];
   t.mock.method(globalThis, 'fetch', async (input, init = {}) => {
     const url = new URL(input instanceof Request ? input.url : input);
+    assert.equal(init.redirect, 'manual');
     providerCalls.push({ url, init });
     if (url.hostname === 'github.com' && url.pathname === '/login/oauth/access_token') {
       assert.equal(new Headers(init.headers).get('content-type'), 'application/x-www-form-urlencoded');

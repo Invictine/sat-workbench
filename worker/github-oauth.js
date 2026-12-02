@@ -93,7 +93,8 @@ async function githubUser(env, code, redirectUri, verifier) {
         redirect_uri: redirectUri,
         code_verifier: verifier,
       }),
-      redirect: 'error',
+      // Reject redirect responses below without forwarding OAuth credentials.
+      redirect: 'manual',
       signal: AbortSignal.timeout(8000),
     });
   } catch {
@@ -113,7 +114,7 @@ async function githubUser(env, code, redirectUri, verifier) {
         Authorization: `Bearer ${token.access_token}`,
         'User-Agent': USER_AGENT,
       },
-      redirect: 'error',
+      redirect: 'manual',
       signal: AbortSignal.timeout(8000),
     });
   } catch {
