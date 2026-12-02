@@ -29,9 +29,17 @@
 .site-nav .btn { position: relative; padding-inline: 14px; color: var(--work-muted); font-size: 14px; }
 .site-nav .btn[aria-current="page"] { color: var(--work-forest); background: var(--work-soft); }
 main :is(h1, h2, [role="heading"])[tabindex="-1"]:focus { outline: none; }
+.skip-link { position: fixed; z-index: 1000; inset-block-start: 8px; inset-inline-start: 8px; transform: translateY(calc(-100% - 12px)); padding: 11px 15px; border: 2px solid var(--work-highlight); border-radius: 6px; background: var(--work-forest); color: #fff; font-weight: 700; text-decoration: none; box-shadow: 0 3px 12px rgb(0 0 0 / 20%); }
+.skip-link:focus, .skip-link:focus-visible { transform: translateY(0); outline: 3px solid var(--work-highlight); outline-offset: 2px; }
 .site-actions { grid-area: actions; justify-self: end; display: flex; align-items: center; gap: 5px; }
 .site-actions .test-icon { width: 16px; height: 16px; }
 .site-actions .account-button { padding-inline: 12px; }
+.site-sync { display: flex; min-height: 36px; width: min(calc(100% - 2 * var(--work-gutter)), var(--work-max)); margin-inline: auto; align-items: center; justify-content: end; gap: 8px; border-top: 1px solid var(--work-line); color: var(--work-muted); font-size: 12px; }
+.site-sync-status { display: flex; gap: 7px; align-items: baseline; }
+.site-sync-status::before { content: ''; flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: #937030; }
+.site-sync-status[data-state="saved"]::before { background: #43805a; }
+.site-sync [data-action] { white-space: nowrap; }
+.site-sync [hidden] { display: none; }
 .library-footer { min-height: 58px; padding-block: 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--work-line); color: var(--work-muted); font-size: 12px; }
 .library-footer span:first-child { color: var(--work-ink); font-weight: 650; }
 
@@ -70,6 +78,8 @@ main :is(h1, h2, [role="heading"])[tabindex="-1"]:focus { outline: none; }
 .practice-path .actions, .resume-strip .actions, .home-library .actions, .library-card .actions, .study-settings-footer .actions { margin-top: 0; }
 .practice-path .actions { justify-content: flex-end; }
 .practice-path .btn:disabled { color: #647168; background: #e9eee5; border-color: transparent; cursor: default; transform: none; }
+.review-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: 12px; padding: 13px 15px; border: 1px dashed #b9c9b6; border-radius: 8px; background: #f8faf5; }
+.review-empty p { margin: 0; color: var(--work-muted); font-size: 14px; line-height: 1.45; }
 .goal-card { padding: clamp(19px, 3vw, 32px); align-self: start; margin-top: 1px; border: 1px solid #cad8c7; border-top: 4px solid #a1bf7d; border-radius: 10px; background: #fff; }
 .goal-card h2 { font-size: 23px; }
 .goal-figure { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; margin-top: 18px; color: var(--work-muted); font-size: 14px; }
@@ -81,6 +91,7 @@ main :is(h1, h2, [role="heading"])[tabindex="-1"]:focus { outline: none; }
 .goal-form > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .goal-form input { width: 70px; min-height: 42px; padding: 4px 8px; color: var(--work-ink); background: white; border: 1px solid #b7c6b4; border-radius: 6px; font: inherit; }
 .resume-strip { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 13px; margin: 18px 0 0; padding: 15px; border: 1px solid #c4d3bc; border-radius: 10px; background: #edf3e5; }
+.study-overview .resume-strip { margin: 0 0 18px; }
 .resume-strip h2 { margin: 0; font-size: 17px; font-weight: 700; font-family: var(--work-sans); letter-spacing: -.015em; }
 .home-library { margin-top: clamp(25px, 5vw, 52px); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; padding-top: 21px; border-top: 1px solid var(--work-line); }
 
@@ -205,6 +216,8 @@ dialog.modal.account-modal > .auth-passkeys { padding-top: 12px; }
   .study-hero::before { inset: 37% 0 0; }
   .hero-copy h1 { max-width: unset; }
   .mock-plan { max-width: 450px; }
+}
+@media (max-width: 900px) {
   .drill-work.has-context { grid-template-columns: minmax(0, 1fr); }
   .drill-context { border-right: 0; border-bottom: 1px solid var(--work-line); }
 }

@@ -8,20 +8,30 @@ export function createPracticeViews({ button, escape, imageMarkup, icon, questio
   const sectionLabel = section => SAT_FORMAT[section]?.name;
   const option = (value, label, selected) => `<option value="${escape(value)}" ${value === selected ? 'selected' : ''}>${escape(label)}</option>`;
 
+  function reviewAction(study, due) {
+    const resumable = Boolean(study.reviewSession?.item);
+    return button(resumable ? 'Resume review' : 'Review questions', 'study-review', 'secondary small', due || resumable ? '' : 'disabled');
+  }
+
+  function reviewEmpty(study, due) {
+    if (due || study.reviewSession?.item) return '';
+    return `<div class="review-empty"><p>No questions are due yet. Missed questions return here after a short delay.</p>${button('Choose questions', 'study-setup', 'secondary small')}</div>`;
+  }
+
   function overview(study, due, resume = '') {
     const done = study.days[studyDay()] ?? 0;
     return `<section class="study-overview" aria-labelledby="study-title">
+      ${resume}
       <div class="study-hero"><div class="hero-copy"><h1 id="study-title">Practice the SAT.</h1><p>Take a full test under exam timing, or work on one topic at a time.</p>
-        <div class="actions">${button('Start full-length SAT', 'start-full-sat', 'primary hero-start')}${button('Try the preview', 'preview', 'ghost hero-preview')}</div></div>
+        <div class="actions">${button('Set up full-length SAT', 'start-full-sat', 'primary hero-start')}${button('Try the preview', 'preview', 'ghost hero-preview')}</div></div>
         <div class="mock-plan" aria-label="Full-length SAT format"><div class="mock-plan-top"><span>Test format</span><span>98 questions</span></div>
           <div class="mock-track"><div><strong>Reading &amp; Writing</strong><span>64 min</span></div><div class="track-modules"><span>32 min</span><span>32 min</span></div></div>
           <div class="mock-break"><span></span>10-minute break<span></span></div>
           <div class="mock-track mock-math"><div><strong>Math</strong><span>70 min</span></div><div class="track-modules"><span>35 min</span><span>35 min</span></div></div></div></div>
-      ${resume}
       <div class="practice-desk"><section aria-labelledby="practice-options"><h2 id="practice-options">Build your practice</h2><div class="study-paths">
         <div class="practice-path"><span class="path-icon">${icon('exam')}</span><div><h3>Free-range practice</h3><p>Choose your topics and get feedback as you go.</p></div><div class="actions">${button(study.session?.mode === 'free' ? 'Resume practice' : 'Choose questions', study.session?.mode === 'free' ? 'study-resume' : 'study-setup', 'secondary small')}${study.session?.mode === 'free' ? button('Change filters', 'study-setup', 'ghost small') : ''}</div></div>
         <div class="practice-path"><span class="path-icon">${icon('stopwatch')}</span><div><h3>Timed practice</h3><p>Practice a module, a section, or with extended time.</p></div>${button('Timing options', 'timed-setup', 'secondary small')}</div>
-        <div class="practice-path"><span class="path-icon">${icon('bookmark')}</span><div><h3>Spaced review</h3><p><strong data-due-count>${due}</strong> questions due for review.</p></div>${button(study.reviewSession?.item ? 'Resume review' : 'Review questions', 'study-review', 'secondary small', due || study.reviewSession?.item ? '' : 'disabled')}</div>
+        <div class="practice-path"><span class="path-icon">${icon('bookmark')}</span><div><h3>Spaced review</h3><p data-due-summary>${reviewSummary(due)}</p></div>${reviewAction(study, due)}</div>
         ${study.targetedSession?.item ? `<div class="practice-path"><span class="path-icon">${icon('pin')}</span><div><h3>Follow-up practice</h3><p>Return to the questions picked from your results.</p></div>${button('Resume follow-up', 'targeted-resume', 'secondary small')}</div>` : ''}
       </div></section>
       <section class="goal-card" aria-label="Daily question goal"><h2>Daily goal</h2><div class="goal-figure"><strong data-today-count>${done}</strong><span>of ${study.goal} questions</span></div>
@@ -50,16 +60,16 @@ export function createPracticeViews({ button, escape, imageMarkup, icon, questio
           return `<label class="topic-option"><input type="checkbox" name="topics" value="${escape(value)}" ${selected.has(value) ? 'checked' : ''}><span>${escape(topic)}</span></label>`;
         }).join('')}</div></fieldset>`;
     }).join('');
-    return `<section class="study-page" aria-labelledby="study-title"><div class="study-heading"><h1 id="study-title">Choose questions</h1><p>Use the same filters for free-range practice or a timed test. Leave a group unchecked to include every option in it.</p></div>
+    return `<section class="study-page" aria-labelledby="study-title"><div class="study-heading"><h1 id="study-title">Choose questions</h1><p>Filter by section, topic, or difficulty. If you leave the visible topics or difficulty options unchecked, Greenbook includes them all.</p></div>
       <form class="study-settings" data-study-form="practice"><div class="study-fields">
       <div class="field"><label for="practice-section">Section</label><select id="practice-section" name="section">${option('', 'Both sections', section)}${Object.entries(SAT_FORMAT).map(([key, format]) => option(key, format.name, section)).join('')}</select></div>
       <fieldset class="topic-group"><legend>Difficulty</legend><div class="topic-options">${levels.map(value => `<label class="topic-option"><input type="checkbox" name="difficulties" value="${value}" ${difficulties.includes(value) ? 'checked' : ''}><span>${titleCase(value)}</span></label>`).join('')}</div></fieldset></div>
-      <p class="study-caption topic-hint">Topics</p>
+      <p class="study-caption topic-hint">Choose topics</p>
       <div class="topic-picker" aria-label="Choose topics">${topicGroups}</div>
       <div class="study-settings-footer"><p role="status">${matching ? `${matching} matching ${matching === 1 ? 'question' : 'questions'}` : 'No matches. Choose another topic or difficulty.'}</p>
       <button type="submit" name="mode" value="practice" formnovalidate class="btn primary" ${matching ? '' : 'disabled'}>Start practice</button></div>
-      <div class="study-settings-footer"><label class="field" for="practice-question-count">Questions in test<input id="practice-question-count" name="questionCount" type="number" min="1" max="${maxCount || 1}" value="${count}" required ${matching ? '' : 'disabled'}></label>
-      <button type="submit" name="mode" value="generate" class="btn secondary" ${matching ? '' : 'disabled'}>Generate test</button></div></form></section>`;
+      <div class="study-settings-footer"><label class="field" for="practice-question-count">Questions in generated test<input id="practice-question-count" name="questionCount" type="number" min="1" max="${maxCount || 1}" value="${count}" required ${matching ? '' : 'disabled'}></label>
+      <button type="submit" name="mode" value="generate" class="btn secondary" ${matching ? '' : 'disabled'}>Generate test with selected length</button></div></form></section>`;
   }
 
   function timed() {
@@ -67,7 +77,8 @@ export function createPracticeViews({ button, escape, imageMarkup, icon, questio
       <div class="timed-options">${Object.entries(SAT_FORMAT).map(([section, format]) => `<article class="timed-option"><h2>${format.name}</h2>
       <p>${format.count} questions and ${format.minutes} minutes per module. A full section is ${format.count * 2} questions and ${format.minutes * 2} minutes.</p>
       <div class="actions">${button('One module', 'start-timed', 'secondary', `data-section="${section}" data-count="1" aria-label="One ${format.name} module"`)}${button('Full section', 'start-timed', 'primary', `data-section="${section}" data-count="2" aria-label="Full ${format.name} section"`)}</div></article>`).join('')}</div>
-      <div class="study-settings-footer"><p>98 questions across four modules with a 10-minute break.</p><div class="actions">${button('Full-length SAT', 'start-full-sat', 'primary')}${button('Timing and accessibility', 'sat-accommodations', 'secondary')}</div></div></section>`;
+      <div class="study-settings-footer"><p>98 questions across four modules with a 10-minute break.</p>${button('Set up full-length SAT', 'start-full-sat', 'secondary')}</div>
+      </section>`;
   }
 
   function drill(session, study, due, canSkip, drillMode) {
@@ -107,7 +118,8 @@ export function createPracticeViews({ button, escape, imageMarkup, icon, questio
     const due = dueItems(items, study.records).length;
     const answered = Object.values(study.days).reduce((sum, day) => sum + day, 0);
     const accuracyStatus = ({ accuracy, unique }) => unique < 5 ? 'Keep practicing' : accuracy >= 80 ? 'Strength' : accuracy < 60 ? 'Focus area' : 'Developing';
-    return `<section class="study-page" aria-labelledby="study-title"><div class="study-heading drill-heading"><div><h1 id="study-title">Your progress</h1><p>${answered} answers recorded · ${due} due for review</p></div>${button('Review due questions', 'study-review', 'secondary small', due ? '' : 'disabled')}</div>
+    return `<section class="study-page" aria-labelledby="study-title"><div class="study-heading drill-heading"><div><h1 id="study-title">Your progress</h1><p>${answered} answers recorded · ${due} due for review</p></div>${reviewAction(study, due)}</div>
+      ${reviewEmpty(study, due)}
       <section class="progress-week"><div class="goal-top"><h2>Last 7 days</h2><p>${study.goal} questions per day</p></div>
       <figure class="study-chart" aria-label="Questions answered over the last seven days"><div class="chart-goal" style="--height:${100 * study.goal / chartMax}%" aria-hidden="true"></div>
       ${week.map((day, i) => `<div class="chart-day ${i === 6 ? 'chart-today' : ''}" aria-label="${escape(day.label)}, ${day.count} answers"><div class="chart-bar" style="--height:${100 * day.count / chartMax}%"><span>${day.count}</span></div><span class="chart-day-label">${i === 6 ? 'Today' : escape(day.label)}</span></div>`).join('')}</figure></section>
@@ -122,5 +134,9 @@ export function createPracticeViews({ button, escape, imageMarkup, icon, questio
       }).join('')}</ul></div>`).join('')}</section></section>`;
   }
 
-  return { overview, setup, timed, drill, progress };
+  return { overview, setup, timed, drill, progress, reviewSummary };
+}
+
+function reviewSummary(due) {
+  return due ? `${due} ${due === 1 ? 'question' : 'questions'} due for review.` : 'Missed questions appear here when they’re due.';
 }

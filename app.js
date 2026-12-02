@@ -49,6 +49,8 @@ let replacementExam;
 let view = 'boot';
 let draft;
 let editId;
+let draftDirty = false;
+let accountRefreshPending = false;
 let editingModule = 0;
 let editingQuestion = 0;
 let result;
@@ -89,7 +91,8 @@ function escape(value) {
 }
 const count = exam => exam.modules.reduce((sum, m) => sum + m.questions.length, 0);
 const duration = exam => exam.modules.reduce((sum, m) => sum + m.minutes, 0);
-const brand = '<span class="brand-mark" aria-hidden="true"></span><span class="brand-name">Module</span>';
+const brand = '<span class="brand-mark" aria-hidden="true"></span><span class="brand-name">Greenbook</span>';
+const skipLink = '<a class="skip-link" href="#main-content">Skip to content</a>';
 const button = (label, action, cls = 'secondary', extra = '') =>
   `<button type="button" class="btn ${cls}" data-action="${action}" ${extra}>${label}</button>`;
 const questionText = createQuestionText(escape);
@@ -100,16 +103,18 @@ function siteHeader() {
   const section = ['library', 'builder', 'results'].includes(view) ? 'library' : view === 'progress' ? 'progress' : 'home';
   const current = target => target === section ? 'aria-current="page"' : '';
   return `<header class="site-header"><div class="site-bar">
-    <button type="button" class="brand" data-action="home" aria-label="Module home">${brand}</button>
+    <button type="button" class="brand" data-action="home" aria-label="Greenbook home">${brand}</button>
     <nav class="site-nav" aria-label="Main navigation">${button('Practice', 'home', 'ghost', current('home'))}${button('Your tests', 'library', 'ghost', current('library'))}${button('Progress', 'progress', 'ghost', current('progress'))}</nav>
-    <div class="site-actions">${button(icon('upload') + '<span>Import</span>', 'import', 'ghost small site-import', 'aria-label="Import questions"')}${accountButton()}</div>
-    </div></header>`;
+    <div class="site-actions">${view === 'builder' ? '' : button(icon('upload') + '<span>Import</span>', 'import', 'ghost small site-import', 'aria-label="Import questions"')}${accountButton()}</div>
+    </div>${account ? `<div class="site-sync"><span class="site-sync-status" data-site-sync-status role="status" tabindex="-1"></span>
+    ${button('Sync now', 'account-sync-now', 'ghost small', 'data-sync-visible="pending" hidden')}
+    ${button('Review sync', 'account', 'ghost small', 'data-sync-visible="conflict expired large" hidden')}</div>` : ''}</header>`;
 }
 
 function siteFrame(content, mainClass) {
-  return `<div class="library-shell">${siteHeader()}<main class="${mainClass}" id="main-content">
+  return `<div class="library-shell">${skipLink}${siteHeader()}<main class="${mainClass}" id="main-content" tabindex="-1">
     ${storageWarning ? `<p class="notice">${escape(storageWarning)}</p>` : ''}${content}</main>
-    <footer class="library-footer"><span>Module</span><span>Independent SAT practice</span></footer></div>`;
+    <footer class="library-footer"><span>Greenbook</span><span>Independent SAT practice</span></footer></div>`;
 }
 
 const shell = content => siteFrame(content, 'page');
@@ -119,31 +124,36 @@ function libraryFrame(content) {
 }
 
 function home() {
-  return libraryFrame(`${studyViews.overview(study, dueItems(studyPool(), study.records).length, attempt ? resumeCard() : '')}
+  return libraryFrame(`${studyViews.overview(study, dueItems(studyPool(), study.records).length, `<div data-resume-slot>${resumeCard()}</div>`)}
     <section class="home-library"><div><h2>Your test library</h2><p>${exams.length ? `${exams.length} saved ${exams.length === 1 ? 'test' : 'tests'}` : 'Build a test or bring your own questions.'}</p></div>
     <div class="actions">${button('Open your tests', 'library', 'secondary')}${button('Create test', 'new', 'ghost')}</div></section>`);
 }
 
 function resumeCard() {
   if (!attempt) return '';
+  const status = { ready: 'Ready to begin', paused: 'Paused', break: 'On a break', test: 'In progress', 'module-review': 'Reviewing answers' }[attempt.phase];
   return `<div class="resume-strip"><div class="resume-icon">${icon('stopwatch')}</div><div><h2>${escape(attempt.exam.title)}</h2>
-    <p>${attempt.phase === 'paused' ? 'Paused' : 'In progress'}. Module ${attempt.module + 1} of ${attempt.exam.modules.length}.</p></div>${button('Resume exam', 'resume', 'primary')}</div>`;
+    <p>${status} · Module ${attempt.module + 1} of ${attempt.exam.modules.length}</p></div>${button(attempt.phase === 'ready' ? 'Open test' : 'Resume test', 'resume', 'primary')}</div>`;
+}
+
+function completedTests() {
+  return history.map((item, index) => `<article class="library-card">${icon('exam')}<h3>${escape(item.exam.title)}</h3>
+    <p>${escape(new Date(item.finished).toLocaleDateString())}</p>
+    <div class="actions">${button('View results', 'result', 'secondary small', `data-index="${index}"`)}</div></article>`).join('')
+    || '<p class="library-empty-message">Your results will appear here after you finish a timed test.</p>';
 }
 
 function testLibrary() {
   const examCards = exams.map(exam => `<article class="library-card">
     ${icon('exam')}<h3>${escape(exam.title)}</h3>
     <p>${count(exam)} questions · ${exam.modules.length} modules · ${duration(exam)} min</p>
-    <div class="actions">${button('Start exam', 'start', 'primary small', `data-id="${escape(exam.id)}"`)}
+    <div class="actions">${button('Start test', 'start', 'primary small', `data-id="${escape(exam.id)}"`)}
     ${button('Edit', 'edit', 'ghost small', `data-id="${escape(exam.id)}"`)}</div></article>`).join('');
-  const results = history.map((item, index) => `<article class="library-card">${icon('exam')}<h3>${escape(item.exam.title)}</h3>
-    <p>${escape(new Date(item.finished).toLocaleDateString())}</p>
-    <div class="actions">${button('View results', 'result', 'secondary small', `data-index="${index}"`)}</div></article>`).join('');
   return libraryFrame(`<section class="study-page library-page"><div class="study-heading drill-heading"><div><h1>Your tests</h1><p>Start a saved test, edit your questions, or revisit a result.</p></div>
     <div class="actions">${button('Import questions', 'import', 'secondary')}${button('Create test', 'new', 'primary')}</div></div>
-    ${resumeCard()}<section class="library-section"><div class="library-heading"><h2>Saved tests</h2></div>
+    <div data-resume-slot>${resumeCard()}</div><section class="library-section"><div class="library-heading"><h2>Saved tests</h2></div>
     <div class="library-cards">${examCards || `<article class="library-card library-empty"><h3>Make this library yours</h3><p>Import a question set or start with the sample test.</p><div class="actions">${button('Customize sample', 'edit', 'secondary', `data-id="${escape(EXAMPLE_EXAM.id)}"`)}${button('CSV template', 'template', 'ghost')}</div></article>`}</div></section>
-    <section class="library-section"><div class="library-heading"><h2>Past practice</h2></div><div class="library-cards">${results || '<p class="library-empty-message">Your results will appear here after you finish a timed test.</p>'}</div></section></section>`);
+    <section class="library-section"><div class="library-heading"><h2>Past practice</h2></div><div class="library-cards" data-completed-tests>${completedTests()}</div></section></section>`);
 }
 
 function studyPool() {
@@ -161,7 +171,7 @@ function updateStudyOverview() {
   const due = dueItems(studyPool(), study.records).length;
   app.querySelector('[data-today-count]').textContent = done;
   app.querySelector('.goal-card progress').value = Math.min(done, study.goal);
-  app.querySelector('[data-due-count]').textContent = due;
+  app.querySelector('[data-due-summary]').textContent = studyViews.reviewSummary(due);
   app.querySelector('[data-action="study-review"]').disabled = !due && !study.reviewSession?.item;
 }
 
@@ -195,6 +205,21 @@ function startDrill(mode, filters = {}) {
   nextDrill();
 }
 
+function startFilteredPractice() {
+  if (study.session?.item) {
+    const previous = normalizeFilters(study.filters);
+    const sameFilters = previous.section === studyFilters.section
+      && JSON.stringify([...previous.topics].sort()) === JSON.stringify([...studyFilters.topics].sort())
+      && JSON.stringify(previous.difficulties) === JSON.stringify(normalizeFilters(studyFilters).difficulties);
+    if (sameFilters) {
+      drillMode = 'free';
+      show('drill');
+      return;
+    }
+    confirmAction('Start a new practice session?', 'Your checked answers stay in Progress. The current question and session count will reset.', 'replace-practice', 'Start new session');
+  } else startDrill('free', studyFilters);
+}
+
 function startFollowup() {
   const queue = followupQuestions(getSatReport(result.exam, result.responses), studyPool());
   if (!queue.length) return;
@@ -222,12 +247,25 @@ function updateTopics(form) {
 
 
 const emptyQuestion = () => ({ id: makeId(), passage: '', prompt: '', choices: ['', '', '', ''], answer: '', explanation: '', skill: '', image: '' });
+function warnUnsavedDraft(event) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+function setDraftDirty(dirty) {
+  if (draftDirty === dirty) return;
+  draftDirty = dirty;
+  if (dirty) window.addEventListener('beforeunload', warnUnsavedDraft);
+  else window.removeEventListener('beforeunload', warnUnsavedDraft);
+}
+
 function openBuilder(exam, duplicate = false) {
   draft = exam ? structuredClone(exam) : {
     title: 'Untitled exam', breakMinutes: 10, modules: [{ section: 'rw', minutes: 32, questions: [emptyQuestion()] }],
   };
   editId = exam && !duplicate ? exam.id : null;
   if (duplicate) { delete draft.id; draft.title += ' copy'; }
+  setDraftDirty(false);
   editingModule = editingQuestion = 0;
   show('builder');
 }
@@ -267,7 +305,7 @@ function builder() {
       ${input('Image description (optional)', 'imageAlt', question.imageAlt)}
       <div class="fields">${input('Skill (optional)', 'skill', question.skill)}<label class="field">Difficulty<select data-field="difficulty"><option value="">Unrated</option>${DIFFICULTIES.map(level => `<option value="${level}" ${question.difficulty === level ? 'selected' : ''}>${level[0].toUpperCase() + level.slice(1)}</option>`).join('')}</select></label></div>
       ${textarea('Answer explanation (optional)', 'explanation', question.explanation, 2)}</div></section></div>
-      ${editId ? `<div class="import-strip"><p>Export the last saved version as an importable JSON file.</p><div class="actions">${button('Export JSON ↓', 'export', 'secondary small')}${button('Delete exam', 'delete', 'ghost small')}</div></div>` : ''}`);
+      ${editId ? `<div class="import-strip"><p>Export the last saved version as an importable JSON file.</p><div class="actions">${button('Export JSON', 'export', 'secondary small')}${button('Delete test', 'delete', 'ghost small')}</div></div>` : ''}`);
 }
 
 function dialog(content, label) {
@@ -288,6 +326,7 @@ function useSnapshot(snapshot = {}) {
   study = studyState(snapshot.study);
   studyFilters = study.filters;
   draft = editId = result = replacementExam = undefined;
+  setDraftDirty(false);
   storageWarning = '';
   resetModuleTools();
   if (importHistory(study, history) && history.length) save();
@@ -301,13 +340,24 @@ function hasGuestProgress(guest) {
 
 function updateSyncStatus() {
   const state = accountSync?.status();
+  const localCopy = accountSync?.canLeave();
   const message = {
     saved: 'Saved to your account.', saving: 'Syncing your changes…',
-    pending: 'Changes are waiting to sync on this device.', conflict: 'Another device saved changes. Choose which progress to keep.',
+    pending: localCopy ? 'Changes are waiting to sync on this device.' : 'Changes are waiting to sync. Keep this tab open to avoid losing them.',
+    conflict: 'Another device saved changes. Choose which progress to keep.',
     expired: 'Your session changed. Sign in again to continue syncing.', large: 'This snapshot is too large to sync. Remove large embedded images from your exams and try again.',
   }[state];
   const status = app.querySelector('[data-sync-status]');
-  if (status) status.textContent = message ?? '';
+  if (status && status.textContent !== message) status.textContent = message ?? '';
+  const headerStatus = app.querySelector('[data-site-sync-status]');
+  if (headerStatus) {
+    const label = {
+      saved: 'Account synced', saving: 'Syncing…', pending: localCopy ? 'Saved on this device · Sync pending' : 'Sync pending · Keep this tab open',
+      conflict: 'Sync needs attention', expired: 'Sign in again to sync', large: 'Sync limit reached',
+    }[state] ?? '';
+    if (headerStatus.textContent !== label) headerStatus.textContent = label;
+    headerStatus.dataset.state = state ?? '';
+  }
   for (const node of app.querySelectorAll('[data-sync-visible]')) node.hidden = !node.dataset.syncVisible.split(' ').includes(state);
 }
 
@@ -325,10 +375,10 @@ function accountDialog(message = '') {
       <button type="submit" class="btn secondary">Create passkey</button></form>`;
     const legacy = passkeys ? `<details class="auth-passkeys" ${social ? '' : 'open'}><summary>Sign in with a passkey</summary>
       ${button('Use existing passkey', 'account-login', 'secondary')}${passkeyForm}</details>` : '';
-    dialog(`<div class="section-head"><h2>Sign in to Module</h2>${close}</div>
+    dialog(`<div class="section-head"><h2>Sign in to Greenbook</h2>${close}</div>
       <p>${social || passkeys ? 'Save your tests and sync your practice across devices.' : 'This browser does not support passkeys. You can still practice as a guest.'}</p>
       <p data-account-error class="notice error" role="alert" ${message ? '' : 'hidden'}>${escape(message)}</p>
-      ${social ? `<div class="account-methods">${google}${github}${clerkMethod}</div>` : ''}${legacy}`, 'Sign in to Module').classList.add('account-modal');
+      ${social ? `<div class="account-methods">${google}${github}${clerkMethod}</div>` : ''}${legacy}`, 'Sign in to Greenbook').classList.add('account-modal');
     return;
   }
   dialog(`<div class="section-head"><h2>Your account</h2>${close}</div><p class="account-name">${escape(account.name)}</p>
@@ -347,6 +397,10 @@ async function openAccount(user, offerImport = false, getToken) {
   const guest = load();
   const remote = await requestApi('/api/profile', { accountId: user.id, getToken });
   if (request !== accountRequest) return;
+  if (draftDirty) {
+    accountRefreshPending = true;
+    return;
+  }
   accountSync?.dispose();
   account = user;
   accountSync = createAccountSync({ userId: user.id, remote, getToken, onChange: updateSyncStatus });
@@ -370,6 +424,10 @@ function announceAccountChange() {
 }
 
 async function restoreClerkAccount(offerImport = false) {
+  if (draftDirty) {
+    clerkSessionChanged = true;
+    return false;
+  }
   const user = clerk?.user;
   const session = clerk?.session;
   if (!user || !session || !clerk.isSignedIn) {
@@ -385,7 +443,7 @@ async function restoreClerkAccount(offerImport = false) {
     const token = await current.getToken();
     return clerk.session?.id === current.id && clerk.user?.id === user.id ? token : null;
   };
-  await openAccount({ id, name: user.fullName || user.primaryEmailAddress?.emailAddress || 'Module member', clerk: true }, offerImport, getToken);
+  await openAccount({ id, name: user.fullName || user.primaryEmailAddress?.emailAddress || 'Greenbook member', clerk: true }, offerImport, getToken);
   if (account?.id === id) {
     clerk.closeSignIn();
     clerk.closeSignUp();
@@ -410,13 +468,17 @@ async function connectClerk() {
 }
 
 function applyClerkSessionChange() {
-  if (!clerkSessionChanged) return;
+  if (!clerkSessionChanged || draftDirty) return;
   clerkSessionChanged = false;
   void restoreClerkAccount(true).catch(() => announce('Sign-in could not open your account. Try again.'));
 }
 
 async function reopenSession() {
   if (authBusy || account?.clerk || !/^https?:$/.test(location.protocol)) return;
+  if (draftDirty) {
+    accountRefreshPending = true;
+    return;
+  }
   const { user, clerkPublishableKey, githubOAuth: available, googleOAuth: google } = await requestApi('/api/auth/session');
   authAvailable = true;
   githubOAuth = available === true;
@@ -435,7 +497,10 @@ async function reopenSession() {
     }
   }
   if (user && user.id !== account?.id) await openAccount(user);
-  else if (!user && account) openGuest();
+  else if (!user && account) {
+    if (draftDirty) accountRefreshPending = true;
+    else openGuest();
+  }
 }
 
 function finishGitHubSignIn() {
@@ -467,10 +532,15 @@ function finishGitHubSignIn() {
   else announce(message);
 }
 
-async function runAccountAction(modal, action) {
+async function runAccountAction(modal, action, { keepsDraft = false } = {}) {
   if (authBusy) return;
-  authBusy = true;
   const errorNode = modal.querySelector('[data-account-error]');
+  if (draftDirty && !keepsDraft) {
+    errorNode.textContent = 'Save or discard your test edits before changing accounts or replacing progress.';
+    errorNode.hidden = false;
+    return;
+  }
+  authBusy = true;
   errorNode.hidden = true;
   const buttons = [...modal.querySelectorAll('button')];
   buttons.forEach(control => { control.disabled = true; });
@@ -479,7 +549,7 @@ async function runAccountAction(modal, action) {
   } catch (error) {
     if (modal.isConnected) {
       const googleMessage = {
-        'auth/popup-blocked': 'Allow pop-ups for Module, then try Google sign-in again.',
+        'auth/popup-blocked': 'Allow pop-ups for Greenbook, then try Google sign-in again.',
         'auth/popup-closed-by-user': 'Google sign-in was cancelled.',
         'auth/unauthorized-domain': 'Google sign-in is unavailable at this address.',
         'auth/network-request-failed': 'Google sign-in lost its connection. Try again.',
@@ -508,12 +578,12 @@ async function authenticate(mode, name) {
 }
 function importDialog() {
   dialog(`<div class="section-head"><div><p class="eyebrow">EXAM LIBRARY</p><h2>Import questions</h2></div>${button('✕', 'close', 'ghost small', 'aria-label="Close import"')}</div>
-    <p>Upload a CSV or JSON file, or paste its contents below. Each file becomes an editable exam.</p>
+    <p>Upload a CSV or JSON file, or paste its contents below. Imported questions appear as editable tests in Your tests.</p>
     <label class="field">Choose a file<input id="import-file" type="file" accept=".csv,.json,text/csv,application/json"></label>
     <label class="field">Paste CSV or JSON<textarea id="import-text" rows="6" placeholder="section,module,minutes,prompt,a,b,c,d,answer"></textarea></label>
     <details class="import-pdf"><summary>Using a PDF?</summary><p>Use the <a href="https://github.com/Invictine/sat-workbench/blob/main/resources/README.md#pipeline" target="_blank" rel="noopener noreferrer">PDF import tools</a> to extract and review questions, then match them to a separate answer-key CSV. Upload the resulting JSON or CSV here.</p></details>
     <p id="import-error" class="notice error" role="alert" hidden></p>
-    <div class="actions">${button('Import exam', 'import-confirm', 'primary')}${button('Download CSV template ↓', 'template', 'ghost small')}</div>`, 'Import questions');
+    <div class="actions">${button('Import test', 'import-confirm', 'primary')}${button('Download CSV template', 'template', 'ghost small')}</div>`, 'Import questions');
 }
 async function importExams(modal, trigger) {
   const error = modal.querySelector('#import-error');
@@ -521,6 +591,7 @@ async function importExams(modal, trigger) {
   const pasted = modal.querySelector('#import-text').value.trim();
   trigger.disabled = true;
   try {
+    if (file && pasted) throw new Error('Choose either a file or pasted contents, then try again.');
     const source = pasted || (file && await file.text());
     if (!source) throw new Error('Choose a file or paste CSV or JSON to import.');
     const imported = parseImport(source, pasted ? '' : file.name);
@@ -529,10 +600,12 @@ async function importExams(modal, trigger) {
     save();
     modal.close();
     show('library');
-    announce(`Imported ${imported.length === 1 ? imported[0].title : imported.length + ' exams'}.`);
+    announce(`Imported ${imported.length === 1 ? imported[0].title : imported.length + ' tests'}.`);
   } catch (err) {
     error.hidden = false;
     error.textContent = err.message;
+    error.tabIndex = -1;
+    error.focus();
   } finally { trigger.disabled = false; }
 }
 function makeId() {
@@ -548,8 +621,8 @@ function download(text, filename, type) {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
-function confirmAction(title, message, action, label) {
-  dialog(`<h2>${escape(title)}</h2><p>${escape(message)}</p><div class="actions">${button('Cancel', 'close', 'secondary', 'autofocus')}${button(label, action, 'primary')}</div>`, title);
+function confirmAction(title, message, action, label, attributes = '') {
+  dialog(`<h2>${escape(title)}</h2><p>${escape(message)}</p><div class="actions">${button('Cancel', 'close', 'secondary', 'autofocus')}${button(label, action, 'primary', attributes)}</div>`, title);
 }
 
 
@@ -557,7 +630,7 @@ function startExam(exam) {
   if (attempt) {
     replacementExam = exam;
     dialog(`<h2>Another exam is in progress</h2><p>Resume ${escape(attempt.exam.title)} or discard it before starting a new attempt.</p>
-      <div class="actions">${button('Resume current exam', 'resume', 'secondary')}${button('Discard and start new', 'replace-attempt', 'primary')}</div>`, 'Exam in progress');
+      <div class="actions">${button('Cancel', 'close', 'ghost', 'autofocus')}${button('Open current test', 'resume', 'secondary')}${button('Discard and start new', 'replace-attempt', 'primary')}</div>`, 'Exam in progress');
     return;
   }
   beginAttempt(exam);
@@ -599,6 +672,26 @@ function resumeAttempt() {
       ['test', 'module-review'].includes(attempt.phase)) finishModule({ answeredAt: attempt.deadline });
   else show(attempt.phase);
 }
+
+function finishBreak() {
+  attempt.phase = 'ready';
+  attempt.deadline = 0;
+  save();
+  if (view === 'break') show('ready');
+  else refreshAttemptSummary();
+}
+
+function refreshAttemptSummary() {
+  const slot = app.querySelector('[data-resume-slot]');
+  if (!slot) return;
+  const wasFocused = slot.contains(document.activeElement);
+  slot.innerHTML = resumeCard();
+  if (wasFocused) (slot.querySelector('button') ?? app.querySelector('main'))?.focus({ preventScroll: true });
+  const results = app.querySelector('[data-completed-tests]');
+  if (results && !attempt) results.innerHTML = completedTests();
+  updateStudyOverview();
+}
+
 function launchModule() {
   attempt.phase = 'test';
   attempt.deadline = isPreview() ? 0 : Date.now() + currentModule().minutes * 60000;
@@ -630,9 +723,8 @@ function finishModule({ background = false, answeredAt = Date.now() } = {}) {
     history = [completed, ...history].slice(0, 12);
     attempt = null;
     save();
-    if (background) {
-      if (view === 'home' && !app.querySelector('dialog[open]')) show('home');
-    } else {
+    if (background) refreshAttemptSummary();
+    else {
       result = completed;
       resultFilter = 'all';
       resetModuleTools();
@@ -646,7 +738,7 @@ function finishModule({ background = false, answeredAt = Date.now() } = {}) {
   if (!background) resetModuleTools();
   save();
   if (!background) show(attempt.phase);
-  else if (view === 'home' && !app.querySelector('dialog[open]')) show('home');
+  else refreshAttemptSummary();
 }
 function clockText() {
   const remaining = Math.max(0, Math.ceil((attempt.deadline - Date.now()) / 1000));
@@ -657,6 +749,11 @@ function clock() {
   if (['test', 'module-review'].includes(attempt.phase) && timedOut(attempt)) {
     announce('Time is up. Your module has been submitted.');
     finishModule({ background: !activeTimedView(), answeredAt: attempt.deadline });
+    return;
+  }
+  if (attempt.phase === 'break' && timedOut(attempt)) {
+    if (view === 'break') announce('Break finished. The next module is ready.');
+    finishBreak();
     return;
   }
   const clockNode = document.querySelector('#clock');
@@ -676,7 +773,8 @@ function clock() {
   if (timerHidden && view !== 'break') {
     if (!clockNode.firstElementChild) clockNode.innerHTML = icon('stopwatch');
   } else {
-    clockNode.textContent = clockText();
+    const remaining = clockText();
+    if (clockNode.textContent !== remaining) clockNode.textContent = remaining;
   }
 }
 function ready() {
@@ -685,20 +783,20 @@ function ready() {
     <div class="transition-card"><p><strong>${escape(attempt.exam.title)}</strong></p>
     <p>Module ${attempt.module + 1} of ${attempt.exam.modules.length} · ${m.questions.length} questions · ${isPreview() ? 'Untimed' : `${m.minutes} minutes`}</p>
     <p>You can move between questions, mark them for review, and change your answers before submitting.${canPause() ? ' Use Pause to save your remaining time.' : isPreview() ? ' Try the tools as you go.' : ' The timer keeps running if you leave during the module.'}</p>
-    <div class="actions">${button('Begin module', 'launch', 'primary')}${button('Exit to library', 'home', 'ghost')}</div></div></section>`);
+    <div class="actions">${button('Begin module', 'launch', 'primary')}${button('Back to your tests', 'library', 'ghost')}</div></div></section>`);
 }
 function breakPage() {
-  const betweenSections = attempt.exam.modules[attempt.module - 1]?.section !== currentModule().section;
-  return libraryFrame(`<section class="transition-screen"><h1>Take a Break</h1>
-    <div class="transition-card break-card"><p>${betweenSections ? 'Reading and Writing is complete.' : 'This module is complete.'} You can resume early.</p>
+  const previousSection = attempt.exam.modules[attempt.module - 1]?.section;
+  return libraryFrame(`<section class="transition-screen"><h1>Take a break</h1>
+    <div class="transition-card break-card"><p>${previousSection !== currentModule().section ? `${sectionName[previousSection]} is complete.` : 'This module is complete.'} The next module starts when you select Begin module.</p>
     <p class="break-clock" id="clock" role="timer">${clockText()}</p>
-    <div class="actions">${button('Resume testing', 'end-break', 'primary')}${canPause() ? button('Pause break', 'pause', 'secondary') : ''}${button('Back to library', 'home', 'ghost')}</div></div></section>`);
+    <div class="actions">${button('End break early', 'end-break', 'primary')}${canPause() ? button('Pause break', 'pause', 'secondary') : ''}${button('Back to your tests', 'library', 'ghost')}</div></div></section>`);
 }
 
 function pausedPage() {
   const seconds = Math.ceil(attempt.paused.remaining / 1000);
   const remaining = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-  return libraryFrame(`<section class="transition-screen"><h1>Practice paused</h1><div class="transition-card"><p>${remaining} remaining ${attempt.paused.phase === 'break' ? 'in this break' : 'in this module'}. Your answers and remaining time are saved.</p><div class="actions">${button('Continue practice', 'continue-timer', 'primary')}${button('Back to library', 'home', 'ghost')}</div></div></section>`);
+  return libraryFrame(`<section class="transition-screen"><h1>Practice paused</h1><div class="transition-card"><p>${escape(attempt.exam.title)} · Module ${attempt.module + 1} of ${attempt.exam.modules.length}</p><p>${remaining} remaining ${attempt.paused.phase === 'break' ? 'in this break' : 'in this module'}. Your answers and remaining time are saved.</p><div class="actions">${button(attempt.paused.phase === 'break' ? 'Continue break' : 'Continue practice', 'continue-timer', 'primary')}${button('Back to your tests', 'library', 'ghost')}</div></div></section>`);
 }
 
 function previewComplete() {
@@ -712,7 +810,7 @@ function satSetup() {
     <form class="study-settings" data-study-form="sat"><div class="study-fields"><label class="field">Time per module<select name="timeMultiplier"><option value="1">Standard time</option><option value="1.5">Time and a half</option><option value="2">Double time</option></select></label>
     <label class="field">Breaks<select name="breaks"><option value="standard">Standard breaks</option><option value="extended" ${satSetupSection ? 'disabled' : ''}>20-minute section break</option><option value="extra">Extra 5-minute breaks between modules</option></select></label></div>
     <label class="read-aloud-option"><input type="checkbox" name="readAloud"> Enable read aloud in the test tools</label>
-    <p class="study-caption">You can pause the test and return with your remaining time saved.</p><div class="actions"><button type="submit" class="btn primary">Start practice test</button>${button('Back', 'timed-setup', 'ghost')}</div></form></section>`);
+    <p class="study-caption">You can pause the test and return with your remaining time saved.</p><div class="actions"><button type="submit" class="btn primary">Continue to test</button>${button('Back to timing options', 'timed-setup', 'ghost')}</div></form></section>`);
 }
 function startSat(settings, section) {
   const exam = makeSatExam(builtIn, makeId(), settings, section ? [section] : undefined);
@@ -800,12 +898,12 @@ function speakQuestion() {
   updateSpeechButton();
 }
 function tiles(showCurrent = false) {
-  return `<div class="legend">${showCurrent ? '<span>' + icon('pin') + ' Current</span>' : ''}<span><i class="legend-unanswered"></i> Unanswered</span><span>${icon('bookmark')} For Review</span></div>
+  return `<div class="legend">${showCurrent ? '<span>' + icon('pin') + ' Current</span>' : ''}<span><i class="legend-unanswered"></i> Unanswered</span><span>${icon('bookmark')} Marked for review</span></div>
     <div class="question-grid">${currentModule().questions.map((_, i) => {
       const current = showCurrent && i === currentKey();
       const state = (hasResponse(i) ? 'answered' : '') + (flags()[i] ? ' flagged' : '') + (current ? ' current' : '');
       return button(String(i + 1) + (flags()[i] ? icon('bookmark') : '') + (current ? icon('pin') : ''), 'jump', 'question-tile ' + state,
-        `data-index="${i}" aria-label="Question ${i + 1}, ${hasResponse(i) ? 'answered' : 'unanswered'}${flags()[i] ? ', marked for review' : ''}"`);
+        `data-index="${i}" ${current ? 'aria-current="step"' : ''} aria-label="Question ${i + 1}, ${hasResponse(i) ? 'answered' : 'unanswered'}${flags()[i] ? ', marked for review' : ''}"`);
     }).join('')}</div>`;
 }
 
@@ -914,19 +1012,19 @@ function testHeader(inReview) {
 }
 function testFooter(inReview) {
   const length = currentModule().questions.length;
-  return `<footer class="test-footer"><div class="test-wordmark">Module</div>
+  return `<footer class="test-footer"><div class="test-wordmark">Greenbook</div>
     <div class="navigator">${inReview ? '' : button(`<span>Question ${currentKey() + 1} of ${length}</span>${icon(testPopover === 'navigator' ? 'chevron' : 'up')}`, 'navigator', 'navigator-toggle', `aria-expanded="${testPopover === 'navigator'}"`)}</div>
-    <div class="test-controls">${inReview ? button('Back', 'back-test', 'primary') : currentKey() > 0 ? button('Back', 'previous', 'primary') : ''}
-    ${button('Next', inReview ? 'submit-module' : 'next', 'primary')}</div></footer>
+    <div class="test-controls">${inReview ? button('Back', 'back-test', 'secondary', 'aria-label="Back to question"') : currentKey() > 0 ? button('Back', 'previous', 'secondary') : ''}
+    ${button(inReview ? 'Submit module' : currentKey() + 1 === length ? 'Review' : 'Next', inReview ? 'submit-module' : 'next', 'primary')}</div></footer>
     ${testPopover === 'navigator' && !inReview ? `<section class="question-popover" aria-label="Question navigator">
       <div class="question-popover-head"><strong>${questionsTitle()}</strong>${button(icon('close'), 'navigator', 'popover-close', 'aria-label="Close question navigator"')}</div>
-      ${tiles(true)}${button('Go to Review Page', 'module-review', 'navigator-review')}</section>` : ''}`;
+      ${tiles(true)}${button('Review module', 'module-review', 'navigator-review')}</section>` : ''}`;
 }
 function reviewModule() {
-  return `<div class="exam-shell exam-review">${testHeader(true)}<main class="check-work" id="main-content">
-    <h1>Check Your Work</h1><p>Review your answers, revisit marked questions, and answer anything you skipped. There’s no penalty for guessing.</p>
+  return `<div class="exam-shell exam-review">${skipLink}${testHeader(true)}<main class="check-work" id="main-content" tabindex="-1">
+    <h1>Check your work</h1><p>Review your answers, revisit marked questions, and answer anything you skipped. There’s no penalty for guessing.</p>
     ${isPreview() ? '' : '<p>When the timer reaches zero, you’ll move on automatically.</p>'}
-    <section class="check-work-panel" aria-label="Module questions"><h2>${questionsTitle()}</h2>${tiles()}</section>
+    <section class="check-work-panel" aria-label="Module questions"><h2>${questionsTitle()}</h2><p>${currentModule().questions.filter((_, index) => !hasResponse(index)).length} unanswered · ${Object.values(flags()).filter(Boolean).length} marked for review</p>${tiles()}</section>
     </main>${testFooter(true)}</div>`;
 }
 function testPage() {
@@ -940,8 +1038,8 @@ function testPage() {
   const visual = m.section === 'rw' || isNumericMath || q.passage || q.rich?.passage || q.image;
   const passage = `<div class="passage-text" data-annotate="passage">${annotationContent(q, 'passage')}</div>`;
   const displayedSplit = Math.min(75, splitPosition + (notesOpen ? 17 : 0));
-  return `<div class="exam-shell">${testHeader(false)}
-    <main id="main-content" class="test-main ${visual ? '' : 'no-passage'}" style="--split:${displayedSplit}%">
+  return `<div class="exam-shell">${skipLink}${testHeader(false)}
+    <main id="main-content" tabindex="-1" class="test-main ${visual ? '' : 'no-passage'}" style="--split:${displayedSplit}%">
     ${visual ? `<section class="test-passage" id="passage-panel" aria-label="Question context"><div class="passage-content">
       ${isNumericMath ? numericDirections : passage + imageMarkup(q)}
       </div>${notesOpen ? notesPane() : ''}</section>
@@ -1026,11 +1124,11 @@ function reviewResults() {
   const filtered = rows.filter(row => resultFilter === 'all' || (resultFilter === 'missed' ? !row.correct : row.module.section === resultFilter));
   const targeted = followupQuestions(report, studyPool());
   return shell(`<section class="panel results-summary"><p class="eyebrow">Practice complete</p><h1>${escape(exam.title)}</h1>
-    ${estimate === null ? `<div class="score-figure">${correct}<span> / ${rows.length}</span></div>` : `<div class="score-figure">${estimate}<span> / ${total === null ? 800 : 1600}</span></div><p>Workbench score estimate</p>`}
+    ${estimate === null ? `<div class="score-figure">${correct}<span> / ${rows.length}</span></div>` : `<div class="score-figure">${estimate}<span> / ${total === null ? 800 : 1600}</span></div><p>Greenbook score estimate</p>`}
     <p>${estimate === null ? 'Correct answers' : `${correct} of ${rows.length} correct`} · ${Math.round(correct / rows.length * 100)}% accuracy</p>
     <div class="score-grid">${sections.map(({ section, correct, count, estimate }) => `<div><strong>${sectionName[section]}</strong><span>${estimate === null ? '' : `${estimate} / 800 estimated · `}${correct} / ${count} correct</span></div>`).join('')}</div>
-    ${estimate === null ? '' : '<p class="study-caption">The Workbench estimate uses question difficulty, accuracy, and the route taken. Two pretest items per module are excluded from the estimate.</p>'}
-    <div class="actions">${targeted.length ? button(`Practice ${targeted.length} follow-up questions`, 'targeted-start', 'primary') : ''}${button('Download score report', 'report-download', 'secondary')}${button('Back to practice', 'home', 'ghost')}</div></section>
+    ${estimate === null ? '' : '<p class="study-caption">Greenbook estimates your score from question difficulty, accuracy, and the second-module route. Two pretest items per module are excluded.</p>'}
+    <div class="actions">${targeted.length ? button(`Practice ${targeted.length} follow-up questions`, 'targeted-start', 'primary') : ''}${button('Download score report', 'report-download', 'secondary')}${button('Back to your tests', 'library', 'ghost')}</div></section>
     <section class="panel domain-report" aria-label="Performance by domain"><h2>Performance by domain</h2>${domainSummary(sections)}</section>
     <section class="library"><div class="section-head"><h2>Answer review</h2>
     <label class="field">Filter<select id="result-filter"><option value="all">All questions</option><option value="missed" ${resultFilter === 'missed' ? 'selected' : ''}>Missed or skipped</option>${sections.map(({ section }) =>
@@ -1057,12 +1155,12 @@ function downloadReport() {
   const body = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
     <style>body{font:16px/1.5 system-ui;max-width:850px;margin:2rem auto;padding:0 1rem;color:#182833}h1,h2{line-height:1.2}table{border-collapse:collapse;width:100%;margin-bottom:2rem}caption{text-align:left;font-weight:700}td,th{text-align:left;padding:.45rem;border-bottom:1px solid #ccc}.domain-grid li span{margin-inline-end:1rem}@media print{tr{break-inside:avoid}}</style>
     <h1>${title}</h1><p>${escape(new Date(finished).toLocaleDateString())} · ${rows.filter(row => row.correct).length} of ${rows.length} correct</p>
-    ${total === null ? '' : `<p><strong>Workbench score estimate</strong> ${total} / 1600</p>`}
+    ${total === null ? '' : `<p><strong>Greenbook score estimate</strong> ${total} / 1600</p>`}
     <ul>${sections.map(({ section, correct, count, estimate }) => `<li>${sectionName[section]} · ${correct} / ${count} correct${estimate === null ? '' : ` · ${estimate} / 800 estimated`}</li>`).join('')}</ul>
     <h2>Performance by domain</h2>${domainSummary(sections)}
     <h2>Answer summary</h2><table><thead><tr><th>Module</th><th>Question</th><th>Domain</th><th>Entered</th><th>Answer</th><th>Result</th></tr></thead><tbody>${rows.map(({ moduleIndex, questionIndex, question, response, correct, scored }) => `<tr><td>${moduleIndex + 1}</td><td>${questionIndex + 1}</td><td>${escape(question.skill)}</td><td>${escape(response || 'Skipped')}</td><td>${escape(question.answer)}</td><td>${correct ? 'Correct' : response ? 'Incorrect' : 'Skipped'}${scored ? '' : ' · Pretest'}</td></tr>`).join('')}</tbody></table>
-    <p>Independent SAT practice by Module</p></html>`;
-  download(body, 'module-sat-score-report.html', 'text/html;charset=utf-8');
+    <p>Independent SAT practice by Greenbook</p></html>`;
+  download(body, 'greenbook-sat-score-report.html', 'text/html;charset=utf-8');
 }
 
 
@@ -1082,6 +1180,7 @@ function show(next, focusAction, focusAttributes = {}) {
   const positions = keepPosition ? panels.map(selector => app.querySelector(selector)?.scrollTop ?? 0) : [];
   view = next;
   app.innerHTML = views[view]();
+  if (accountSync) updateSyncStatus();
   for (const image of app.querySelectorAll('.question-rich .question-figure')) {
     const choice = image.closest('.choice');
     const control = document.createElement('button');
@@ -1116,17 +1215,49 @@ function show(next, focusAction, focusAttributes = {}) {
   clock();
 }
 function storeDraft() {
-  const error = document.querySelector('#builder-error');
   try {
     const updated = validateExam({ ...draft, id: editId ?? makeId() });
     exams = editId ? exams.map(item => item.id === editId ? updated : item) : [updated, ...exams];
     save();
-    show('library');
-    announce('Exam saved.');
+    leaveBuilder('library');
+    announce('Test saved.');
   } catch (err) {
-    revealBuilderError(error, err.message);
+    const match = /^modules\[(\d+)\](?:\.questions\[(\d+)\])?\./.exec(err.message);
+    if (match) {
+      editingModule = Number(match[1]);
+      editingQuestion = Number(match[2] ?? 0);
+      show('builder');
+    }
+    const message = match ? err.message.replace(match[0], `Module ${editingModule + 1}${match[2] === undefined ? '' : `, question ${editingQuestion + 1}`} · `) : err.message;
+    revealBuilderError(app.querySelector('#builder-error'), message);
   }
 }
+
+function leaveBuilder(destination) {
+  draft = editId = undefined;
+  setDraftDirty(false);
+  show(destination);
+  applyClerkSessionChange();
+  if (accountRefreshPending) {
+    accountRefreshPending = false;
+    void reopenSession().catch(() => {});
+  }
+}
+
+function navigateSite(destination) {
+  if (view === 'builder') {
+    if (draftDirty) confirmAction('Leave the editor?', 'Your unsaved test edits will be discarded.', 'discard-edit', 'Discard edits', `data-destination="${destination}"`);
+    else leaveBuilder(destination);
+    return;
+  }
+  if (canPause() && (activeTimedView() || view === 'break') && pauseAttempt(attempt)) save();
+  if (activeTimedView()) {
+    testPopover = '';
+    resetMathTools();
+  }
+  show(destination);
+}
+
 const getExam = id => exams.find(exam => exam.id === id) ?? (id === EXAMPLE_EXAM.id ? EXAMPLE_EXAM : null);
 function mutateDraft(action, index, direction) {
   const m = activeModule();
@@ -1166,6 +1297,7 @@ function mutateDraft(action, index, direction) {
       break;
     }
   }
+  if (action !== 'module-edit' && action !== 'question-edit') setDraftDirty(true);
   const moduleAction = action.includes('module');
   show('builder', moduleAction ? 'module-edit' : 'question-edit', { index: String(moduleAction ? editingModule : editingQuestion) });
 }
@@ -1196,12 +1328,12 @@ app.addEventListener('click', event => {
     return;
   }
   switch (action) {
-    case 'home': case 'library':
-      if (canPause() && (activeTimedView() || view === 'break') && pauseAttempt(attempt)) save();
-      if (activeTimedView()) { testPopover = ''; resetMathTools(); }
-      show(action);
+    case 'home': case 'library': case 'progress':
+      if (action === 'library' && activeTimedView() && !canPause() && !isPreview()) {
+        confirmAction('Leave this timed module?', 'Your answers are saved. The timer keeps running and Greenbook will submit the module when time runs out.', 'exit-timed', 'Leave module');
+      } else navigateSite(action);
       break;
-    case 'progress': show('progress'); break;
+    case 'exit-timed': navigateSite('library'); break;
     case 'timed-setup': show('timed-setup'); break;
     case 'start-timed': {
       const { section, count } = trigger.dataset;
@@ -1210,7 +1342,7 @@ app.addEventListener('click', event => {
       if (exam) startExam({ ...exam, mode: 'timed' });
       break;
     }
-    case 'start-full-sat': startSat(); break;
+    case 'start-full-sat':
     case 'sat-accommodations': {
       satSetupSection = '';
       show('sat-setup');
@@ -1220,11 +1352,16 @@ app.addEventListener('click', event => {
     case 'study-skill': openStudySetup({ section: trigger.dataset.section, topics: [topicKey(trigger.dataset.section, trigger.dataset.skill)] }); break;
     case 'study-resume': drillMode = 'free'; if (drillSession()?.item) show('drill'); break;
     case 'study-review': startDrill('review'); break;
+    case 'replace-practice': startDrill('free', studyFilters); break;
     case 'study-next': nextDrill(); break;
     case 'targeted-start': startFollowup(); break;
     case 'targeted-resume': drillMode = 'targeted'; if (drillSession()?.item) show('drill'); break;
     case 'report-download': downloadReport(); break;
     case 'account': accountDialog(); break;
+    case 'account-sync-now':
+      app.querySelector('[data-site-sync-status]')?.focus({ preventScroll: true });
+      void accountSync?.flush();
+      break;
     case 'google-login': void runAccountAction(modal, async () => {
       const { user } = await signInWithGoogle(googleOAuth, idToken => requestApi('/api/auth/google/session', { method: 'POST', body: { idToken } }));
       if (account?.id !== user.id) await openAccount(user, true);
@@ -1255,9 +1392,11 @@ app.addEventListener('click', event => {
     case 'account-login': void runAccountAction(modal, () => authenticate('login')); break;
     case 'account-import': {
       if (!transferableGuest) break;
-      useSnapshot(transferableGuest);
-      save();
-      announce('Guest progress copied to your account.');
+      void runAccountAction(modal, () => {
+        useSnapshot(transferableGuest);
+        save();
+        announce('Guest progress copied to your account.');
+      });
       break;
     }
     case 'account-logout': void runAccountAction(modal, async () => {
@@ -1269,8 +1408,8 @@ app.addEventListener('click', event => {
       announceAccountChange();
       announce('Signed out.');
     }); break;
-    case 'account-retry': void runAccountAction(modal, () => accountSync.flush()); break;
-    case 'account-keep': void runAccountAction(modal, () => accountSync.replaceRemote()); break;
+    case 'account-retry': void runAccountAction(modal, () => accountSync.flush(), { keepsDraft: true }); break;
+    case 'account-keep': void runAccountAction(modal, () => accountSync.replaceRemote(), { keepsDraft: true }); break;
     case 'account-remote': void runAccountAction(modal, async () => {
       const snapshot = await accountSync.useRemote();
       if (accountSync.status() === 'saved') useSnapshot(snapshot ?? {});
@@ -1278,20 +1417,20 @@ app.addEventListener('click', event => {
     case 'close': modal?.close(); break;
     case 'import': importDialog(); break;
     case 'import-confirm': void importExams(modal, trigger); break;
-    case 'template': download(templateCsv, 'module-question-template.csv', 'text/csv;charset=utf-8'); break;
+    case 'template': download(templateCsv, 'greenbook-question-template.csv', 'text/csv;charset=utf-8'); break;
     case 'new': openBuilder(null); break;
     case 'edit': { const exam = getExam(id); if (exam) openBuilder(exam, exam === EXAMPLE_EXAM); break; }
-    case 'cancel-edit': confirmAction('Leave the editor?', 'Unsaved edits will be discarded.', 'discard-edit', 'Discard edits'); break;
-    case 'discard-edit': show('library'); break;
+    case 'cancel-edit': navigateSite('library'); break;
+    case 'discard-edit': leaveBuilder(trigger.dataset.destination); break;
     case 'save': storeDraft(); break;
     case 'export': {
       const exam = getExam(editId);
-      const filename = exam.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'module-exam';
+      const filename = exam.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'greenbook-test';
       download(JSON.stringify(exam, null, 2), filename + '.json', 'application/json');
       break;
     }
-    case 'delete': confirmAction('Delete this exam?', 'This removes the saved exam from this browser. Previous attempts stay in your results.', 'confirm-delete', 'Delete exam'); break;
-    case 'confirm-delete': exams = exams.filter(exam => exam.id !== editId); save(); show('library'); break;
+    case 'delete': confirmAction('Delete this test?', `This removes the saved test ${account ? 'from your account' : 'from this browser'}. Previous attempts stay in your results.`, 'confirm-delete', 'Delete test'); break;
+    case 'confirm-delete': exams = exams.filter(exam => exam.id !== editId); save(); leaveBuilder('library'); break;
     case 'start': { const exam = getExam(id); if (exam) startExam(exam); break; }
     case 'preview': startExam({
       ...EXAMPLE_EXAM, title: 'SAT test preview', mode: 'preview', breakMinutes: 0,
@@ -1300,7 +1439,7 @@ app.addEventListener('click', event => {
     case 'replace-attempt': if (replacementExam) beginAttempt(replacementExam); break;
     case 'resume': replacementExam = undefined; modal?.close(); resumeAttempt(); break;
     case 'launch': launchModule(); break;
-    case 'end-break': attempt.phase = 'ready'; attempt.deadline = 0; save(); show('ready'); break;
+    case 'end-break': finishBreak(); break;
     case 'pause':
       if (pauseAttempt(attempt)) { testPopover = ''; resetMathTools(); save(); show('paused'); }
       break;
@@ -1395,6 +1534,7 @@ app.addEventListener('input', event => {
   }
   if (el.id === 'question-note' && view === 'test') { questionAnnotation(true).note = el.value; save(); }
   if (view !== 'builder' || !el.dataset.field || el.matches('select')) return;
+  setDraftDirty(true);
   const field = el.dataset.field;
   if (field === 'title') draft.title = el.value;
   else if (field === 'breakMinutes') draft.breakMinutes = el.value;
@@ -1436,14 +1576,17 @@ app.addEventListener('change', event => {
     document.querySelector('#result-filter')?.focus();
   }
   if (view !== 'builder' || !el.matches('select[data-field]')) return;
+  setDraftDirty(true);
   const field = el.dataset.field;
   if (field === 'answer' || field === 'difficulty') activeQuestion()[field] = el.value;
   else {
     if (field === 'section') activeModule().section = el.value;
     if (field === 'type') {
-      activeQuestion().choices = el.value === 'mc' ? ['', '', '', ''] : [];
-      activeQuestion().answer = '';
-      if (activeQuestion().rich) delete activeQuestion().rich.choices;
+      const question = activeQuestion();
+      question.choices = el.value === 'mc' ? ['', '', '', ''] : [];
+      question.answer = '';
+      delete question.rationales;
+      if (question.rich) delete question.rich.choices;
     }
     show('builder');
     app.querySelector(`select[data-field="${field}"]`)?.focus();
@@ -1482,7 +1625,7 @@ app.addEventListener('submit', event => {
       exams = [...exams, exam];
       save();
       startExam(exam);
-    } else if (matching.length) startDrill('free', studyFilters);
+    } else if (matching.length) startFilteredPractice();
   }
   if (kind === 'sat') {
     const settings = practiceSettings({
@@ -1608,6 +1751,13 @@ app.addEventListener('keydown', event => {
 
 document.addEventListener('keydown', event => {
   if (!['test', 'module-review', 'drill', 'break', 'paused'].includes(view) || document.querySelector('dialog[open]')) return;
+  if (event.key === 'Escape' && testPopover) {
+    event.preventDefault();
+    const trigger = testPopover;
+    testPopover = '';
+    show(view, trigger);
+    return;
+  }
   if (event.key === 'F1') { event.preventDefault(); openShortcuts(); return; }
   const shortcut = practiceShortcut(event);
   if (!shortcut) return;
@@ -1645,7 +1795,7 @@ window.addEventListener('storage', event => {
 });
 setInterval(clock, 250);
 setInterval(updateStudyOverview, 15_000);
-app.innerHTML = '<main class="page" aria-busy="true"><p role="status">Opening Module…</p></main>';
+app.innerHTML = '<main class="page" aria-busy="true"><p role="status">Opening Greenbook…</p></main>';
 void reopenSession().catch(() => {}).finally(() => {
   if (view === 'boot') useSnapshot(saved);
   finishGitHubSignIn();

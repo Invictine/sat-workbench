@@ -22,10 +22,10 @@ const DIAGRAMS = [
 ];
 
 const CSS = `
-  #${TOOL_ID}{position:fixed;z-index:40;top:24px;right:24px;left:auto;bottom:auto;margin:0;border:1px solid #779383;border-radius:8px;padding:0;width:min(640px,calc(100vw - 24px));min-width:min(320px,calc(100vw - 24px));max-width:calc(100vw - 12px);height:min(620px,calc(100dvh - 48px));min-height:min(300px,calc(100dvh - 48px));max-height:calc(100dvh - 36px);resize:both;color:#162620;background:#fff;box-shadow:0 10px 36px #19392e2b;font:14px/1.45 var(--work-sans, Arial, sans-serif);overflow:hidden}
+  #${TOOL_ID}{position:fixed;z-index:40;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));left:auto;bottom:auto;margin:0;border:1px solid #779383;border-radius:8px;padding:0;width:min(640px,calc(100vw - 24px));min-width:min(320px,calc(100vw - 24px));max-width:calc(100vw - 12px);height:min(620px,calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));min-height:min(220px,calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));max-height:calc(100dvh - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom));resize:both;color:#162620;background:#fff;box-shadow:0 10px 36px #19392e2b;font:14px/1.45 var(--work-sans, Arial, sans-serif);overflow:hidden}
   #${TOOL_ID}::backdrop{background:transparent} #${TOOL_ID} *{box-sizing:border-box}
   #${TOOL_ID} .mt-shell{height:100%;display:flex;flex-direction:column;min-height:0}
-  #${TOOL_ID} .mt-head{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 14px;border-bottom:1px solid #c9d7c8;flex:none;background:#eaf0e5;user-select:none;cursor:move}
+  #${TOOL_ID} .mt-head{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 14px;border-bottom:1px solid #c9d7c8;flex:none;background:#eaf0e5;user-select:none;cursor:move;touch-action:none}
   #${TOOL_ID} .mt-head:focus-visible{outline:3px solid #578332;outline-offset:-3px}
   #${TOOL_ID} .mt-head-actions{display:flex;align-items:center;gap:8px}
   #${TOOL_ID} .mt-title-wrap{min-width:0} #${TOOL_ID} .mt-head h2{font-size:18px;margin:0;letter-spacing:-.02em}
@@ -36,7 +36,7 @@ const CSS = `
   #${TOOL_ID} .mt-calc-tabs{display:flex;gap:0;padding:7px 12px;background:#fff;border-bottom:1px solid #d7dfd2;flex:none}
   #${TOOL_ID} .mt-calc-tabs[hidden],#${TOOL_ID} .mt-reference-tools[hidden]{display:none}
   #${TOOL_ID} .mt-calc-tabs .mt-tab{border-radius:0;padding:6px 12px}.mt-calc-tabs .mt-tab:first-child{border-radius:7px 0 0 7px}.mt-calc-tabs .mt-tab:last-child{border-radius:0 7px 7px 0}#${TOOL_ID} .mt-calc-tabs .mt-tab[aria-pressed="true"]{background:#e7efdd;color:#28513d;border-color:#87a782}
-  #${TOOL_ID} .mt-close{flex:none;background:#fff;border-radius:50%;width:36px;height:36px;font:21px/1 system-ui;color:#294237}
+  #${TOOL_ID} .mt-close{flex:none;background:#fff;border-radius:50%;width:40px;height:40px;font:21px/1 system-ui;color:#294237}
   #${TOOL_ID} .mt-pane{flex:1;min-height:0;overflow:auto} #${TOOL_ID} .mt-pane[hidden]{display:none}
   #${TOOL_ID} .mt-calculator{display:flex;flex-direction:column;overflow:hidden;background:#f3f5ec}
   #${TOOL_ID} .mt-frame-host{position:relative;display:flex;flex:1;min-height:0;background:#fff}
@@ -52,7 +52,7 @@ const CSS = `
   #${TOOL_ID}.mt-compact .mt-ref-grid{grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:7px;padding:8px 12px}
   #${TOOL_ID}.mt-compact .mt-card{padding:9px;min-height:54px} #${TOOL_ID}.mt-compact .mt-card>svg{display:none}
   #${TOOL_ID}.mt-compact .mt-card h3{margin-bottom:4px;font-size:12px} #${TOOL_ID}.mt-compact .mt-card p{display:inline;margin:3px 7px 0 0;font-size:12px}
-  @media(max-width:520px){#${TOOL_ID}{top:12px;right:6px;width:calc(100vw - 12px);height:min(660px,calc(100dvh - 24px));max-height:calc(100dvh - 12px);border-radius:10px}#${TOOL_ID} .mt-head{padding:9px 11px}#${TOOL_ID} .mt-fallback{padding:8px 10px;font-size:12px}}
+  @media(max-width:520px){#${TOOL_ID}{top:max(6px,env(safe-area-inset-top));right:max(6px,env(safe-area-inset-right));left:6px;width:auto;height:calc(100dvh - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom));max-height:calc(100dvh - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:min(180px,calc(100dvh - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));border-radius:10px}#${TOOL_ID} .mt-head{padding:9px 11px}#${TOOL_ID} .mt-fallback{padding:8px 10px;font-size:12px}}
 `;
 
 function clamp(value, min, max) { return Math.min(max, Math.max(min, value)); }

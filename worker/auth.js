@@ -99,7 +99,7 @@ async function registrationOptions(request, db, rp) {
   if (!name || name.length > 60) return json({ error: 'Enter a display name of 1 to 60 characters.' }, 400);
   const user = { id: crypto.randomUUID(), name };
   const options = await generateRegistrationOptions({
-    rpName: 'Module SAT Workbench', rpID: rp.hostname, userID: encoder.encode(user.id), userName: name, userDisplayName: name,
+    rpName: 'Greenbook', rpID: rp.hostname, userID: encoder.encode(user.id), userName: name, userDisplayName: name,
     attestationType: 'none', authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
     supportedAlgorithmIDs: [-7, -257],
   });
@@ -131,7 +131,7 @@ async function finishLogin(request, db, rp) {
   if (!saved) return json({ error: 'This request expired. Sign in again.' }, 400);
   const passkey = await db.prepare(`SELECT passkeys.*, users.display_name FROM passkeys
     JOIN users ON users.id = passkeys.user_id WHERE passkeys.id = ?`).bind(response.id).first();
-  const rejected = () => json({ error: 'This passkey could not sign in to a Module account.' }, 401);
+  const rejected = () => json({ error: 'This passkey could not sign in to a Greenbook account.' }, 401);
   if (!passkey || response.response.userHandle !== isoBase64URL.fromBuffer(encoder.encode(passkey.user_id))) return rejected();
   const verification = await verifyAuthenticationResponse({
     response, expectedChallenge: saved.challenge, expectedOrigin: rp.origin, expectedRPID: rp.hostname, requireUserVerification: true,

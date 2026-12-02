@@ -1,18 +1,18 @@
-# Module - SAT Practice Workbench
+# Greenbook
 
-Standardized exam preparation requires realistic simulation paired with immediate access to custom practice material. Module combines a Bluebook-inspired timed practice exam interface with an integrated editor supporting portable CSV and JSON question sets, question bookmarking, and local result tracking. The client builds into a standalone browser bundle with local test persistence. Import your own question sets or fork the workbench to support other examination formats.
+Greenbook is an independent SAT practice app with timed tests, topic drills, spaced review, and a test editor. Import question sets as CSV or JSON, bookmark questions during a test, and review your results. The app builds into a standalone page and supports account sync when hosted.
 
-[![Module - SAT Practice Workbench](media/overview.png)](media/walkthrough.mp4)
-*Click preview above to watch illustrated project overview.*
+[![Greenbook project walkthrough](media/overview.png)](media/walkthrough.mp4)
+*The walkthrough shows an earlier version of the app.*
 
 
 ## Take or build an exam
 
-Open **Test Preview** to explore 12 untimed questions and try the exam tools. **Full-length SAT** starts a 98-question practice test with 134 minutes of testing and a 10-minute break at standard timing. Each section’s second module adapts to the first module’s scored answers. The practice setup offers extended time, extra or longer breaks, and read aloud. Choose **Pause practice** from **More** to save your time and return later.
+Select **Try the preview** to explore 12 untimed questions and try the exam tools. **Set up full-length SAT** opens the settings for a 98-question test with 134 minutes of testing and a 10-minute break at standard timing. Each section’s second module adapts to the first module’s scored answers. Setup offers extended time, extra or longer breaks, and read aloud. Choose **Pause practice** from **More** to save your time and return later.
 
 Use **Eliminate** beside **Mark for Review** during an exam or **Eliminate choices** in drills. Click a letter’s separate elimination control to cross it out and **Undo** to restore it. **More → Keyboard shortcuts** lists navigation, elimination, and tool commands. **Highlights & Notes** supports both text selection and a keyboard-operated text picker. Select a question figure to enlarge it.
 
-Adaptive tests show a Workbench estimate on the 200–800 section and 400–1600 total scales. The estimate uses weighted accuracy and an adjustment for the difficulty of the second module. Two pretest items per module are excluded from the estimate. Module’s method is independent of College Board scoring. Results include performance by domain, answer review, a downloadable HTML report, and follow-up questions in the weakest areas. Custom tests report raw results.
+Adaptive tests show a Greenbook estimate on the 200–800 section and 400–1600 total scales. The estimate uses weighted accuracy and an adjustment for the difficulty of the second module. Two pretest items per module are excluded from the estimate. Greenbook uses an independent scoring method. Results include performance by domain, answer review, a downloadable HTML report, and follow-up questions in the weakest areas. Custom tests report raw results.
 
 ## Daily practice
 
@@ -24,9 +24,9 @@ Adaptive tests show a Workbench estimate on the 200–800 section and 400–1600
 
 ## Sign in and sync
 
-Select **Sign in** and choose Google, GitHub, or a passkey when the method is available. Your Workbench profile follows the account and sign-in method you used to create it. Existing passkey accounts use their original passkey. You can copy guest progress into a new profile.
+Select **Sign in** and choose Google, GitHub, or a passkey when the method is available. Your Greenbook profile follows the account and sign-in method you used to create it. Existing passkey accounts use their original passkey. You can copy guest progress into a new profile.
 
-When Clerk is configured, choose **Continue with Clerk** to create or access that account. Module syncs your custom tests, in-progress attempts, goals, filters, and review history. If you already have a Module passkey, open **Sign in with a passkey** and choose **Use existing passkey**.
+When Clerk is configured, choose **Continue with Clerk** to create or access that account. Greenbook syncs your custom tests, in-progress attempts, goals, filters, and review history. If you already have a passkey for this site, open **Sign in with a passkey** and choose **Use existing passkey**.
 
 Guest practice stays in your browser. When you open an empty account, you can copy that browser’s guest progress into it. If another device saves while you have pending changes, open **Account** to choose which progress to keep.
 
@@ -40,17 +40,17 @@ npm test
 npm run build
 ```
 
-Open `dist/index.html` in a browser. The build is a standalone file. Question data, attempts, and results live in the browser's storage for that copy of Module. Use the exam editor's JSON export to move a test to another device. Desmos and externally hosted question images require internet access.
+Open `dist/index.html` in a browser. The build is a standalone file. Question data, attempts, and results live in the browser's storage for that copy of Greenbook. Use the exam editor's JSON export to move a test to another device. Desmos and externally hosted question images require internet access.
 
-The local build automatically includes the [downloaded 3,770-question bank](resources/README.md) when its generated JSON file is present. No import step is needed in the app. The `--public` build used by Wrangler includes the original Workbench questions.
+The local build automatically includes the [downloaded 3,770-question bank](resources/README.md) when its generated JSON file is present. No import step is needed in the app. The `--public` build used by Wrangler includes Greenbook’s original questions.
 
 ## Deploy to Cloudflare Workers
 
 Run `npm ci`, `npx wrangler d1 migrations apply DB --remote`, and `npx wrangler deploy` from the project directory with an authenticated Cloudflare account. Wrangler rebuilds the app and deploys the static output, account API, and D1 binding. For a fork, create its own D1 database and update the binding and `APP_ORIGIN` in `wrangler.jsonc`. The passkey relying party is derived from that origin.
 
-For GitHub sign-in, [register a GitHub OAuth app](https://github.com/settings/applications/new) with the Workbench origin as its homepage and `<origin>/api/auth/github/callback` as its authorization callback. For the current site, the callback is `https://module-sat-practice.invictine.workers.dev/api/auth/github/callback`. Set `GITHUB_OAUTH_CLIENT_ID` and `GITHUB_OAUTH_CLIENT_SECRET` through Wrangler secrets. The sign-in button appears when both credentials are configured. For local testing, register a separate OAuth app for the local callback and put that app’s credentials in `.env.local`.
+For GitHub sign-in, [register a GitHub OAuth app](https://github.com/settings/applications/new) with the Greenbook origin as its homepage and `<origin>/api/auth/github/callback` as its authorization callback. For the current site, the callback is `https://module-sat-practice.invictine.workers.dev/api/auth/github/callback`. Set `GITHUB_OAUTH_CLIENT_ID` and `GITHUB_OAUTH_CLIENT_SECRET` through Wrangler secrets. The sign-in button appears when both credentials are configured. For local testing, register a separate OAuth app for the local callback and put that app’s credentials in `.env.local`.
 
-Google sign-in uses a dedicated Firebase project. [Enable its Google provider](https://firebase.google.com/docs/auth/configure-providers-cli) and add the Workbench host to the Firebase Auth authorized domains. Set `FIREBASE_GOOGLE_CONFIG` to the Firebase Web App’s public SDK config JSON. The Worker verifies the Firebase Google identity before opening a Workbench session.
+Google sign-in uses a dedicated Firebase project. [Enable its Google provider](https://firebase.google.com/docs/auth/configure-providers-cli) and add the Greenbook host to the Firebase Auth authorized domains. Set `FIREBASE_GOOGLE_CONFIG` to the Firebase Web App’s public SDK config JSON. The Worker verifies the Firebase Google identity before opening a Greenbook session.
 
 For local Clerk sign-in, put the development instance's `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in `.env.local`. Run `npx wrangler d1 migrations apply DB --local` and `npx wrangler dev --ip localhost --port 8787 --var APP_ORIGIN:http://localhost:8787`, then open `http://localhost:8787`.
 
@@ -58,7 +58,7 @@ For a public Clerk deployment, [set up a Clerk production instance](https://cler
 
 ## Import and customize
 
-Use **Import questions** to upload or paste CSV or JSON. Module includes a sample exam and a downloadable CSV template. In the editor, set the order and timing of the modules, edit individual questions, and choose whether to include a break between Reading and Writing and Math.
+Use **Import questions** to upload or paste CSV or JSON. Greenbook includes a sample test and a downloadable CSV template. In the editor, set the order and timing of the modules, edit individual questions, and choose whether to include a break between Reading and Writing and Math.
 
 To convert material from a PDF, run `node tools/pdf-extract.mjs source.pdf`. Review the generated `.candidates.json` and prepare a separate CSV with the header `source,module,number,answer`. Match `source` to the candidate file’s `source` value. Run `node tools/pdf-import.mjs --section math --module 1 reviewed.candidates.json keys.csv` and upload the resulting JSON or CSV. [PDF pipeline and examples](resources/README.md)
 
