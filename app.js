@@ -1024,7 +1024,7 @@ function reviewModule() {
   return `<div class="exam-shell exam-review">${skipLink}${testHeader(true)}<main class="check-work" id="main-content" tabindex="-1">
     <h1>Check your work</h1><p>Review your answers, revisit marked questions, and answer anything you skipped. There’s no penalty for guessing.</p>
     ${isPreview() ? '' : '<p>When the timer reaches zero, you’ll move on automatically.</p>'}
-    <section class="check-work-panel" aria-label="Module questions"><h2>${questionsTitle()}</h2><p>${currentModule().questions.filter((_, index) => !hasResponse(index)).length} unanswered · ${Object.values(flags()).filter(Boolean).length} marked for review</p>${tiles()}</section>
+    <section class="check-work-panel" aria-label="Module questions"><div><h2>${questionsTitle()}</h2><p class="check-work-count">${currentModule().questions.filter((_, index) => !hasResponse(index)).length} unanswered · ${Object.values(flags()).filter(Boolean).length} marked for review</p></div>${tiles()}</section>
     </main>${testFooter(true)}</div>`;
 }
 function testPage() {

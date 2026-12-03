@@ -416,6 +416,7 @@ dialog.figure-dialog { width: min(880px, calc(100vw - 28px)); padding: clamp(12p
 .check-work > p { max-width: 570px; margin: 0 auto 13px; font-size: 15px; line-height: 1.5; }
 .check-work-panel { width: min(750px, 100%); margin: 29px auto 0; padding: 26px 30px 30px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 17px; border-radius: 8px; background: white; box-shadow: 0 1px 7px #0003; text-align: left; }
 .check-work-panel h2 { margin: 0; font-size: 17px; line-height: 1.3; }
+.check-work-panel .check-work-count { margin: 6px 0 0; font-size: 13px; }
 .check-work-panel .legend { justify-content: end; }
 .check-work-panel .question-grid { grid-column: 1 / -1; justify-items: start; padding-top: 14px; border-top: 1px solid #bbb; }
 .check-work-panel .question-tile { justify-self: start; width: 37px; height: 37px; }
@@ -618,6 +619,7 @@ dialog.figure-dialog { width: min(880px, calc(100vw - 24px)); }
 .navigator-toggle { color: #183c2e; background: #d8ef86; }
 .navigator-toggle:hover { color: #183c2e; background: #cce578; }
 .test-controls { gap: 8px; }
+.test-controls .btn.secondary { min-height: 42px; }
 .test-controls .btn.primary { min-width: 86px; color: #fff; background: #2d604a; }
 .test-controls .btn.primary:hover { background: #183c2e; }
 .question-popover, .directions-popover, .more-popover { border: 1px solid #bdcbbc; border-radius: 7px; background: white; box-shadow: 0 12px 32px rgb(22 38 32 / 18%); }
@@ -779,7 +781,7 @@ dialog.figure-dialog { width: min(880px, calc(100vw - 24px)); }
   .test-header { padding-top: max(10px, env(safe-area-inset-top)); }
   .test-footer { min-height: calc(54px + env(safe-area-inset-bottom)); }
   .tool-button { min-height: 40px; }
-  .test-controls .btn.primary { min-height: 40px; }
+  .test-controls .btn { min-height: 40px; }
   .question-popover {
     bottom: calc(65px + env(safe-area-inset-bottom));
     max-height: calc(100dvh - 92px - env(safe-area-inset-top) - env(safe-area-inset-bottom));

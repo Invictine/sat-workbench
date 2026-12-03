@@ -34,7 +34,7 @@ main :is(h1, h2, [role="heading"])[tabindex="-1"]:focus { outline: none; }
 .site-actions { grid-area: actions; justify-self: end; display: flex; align-items: center; gap: 5px; }
 .site-actions .test-icon { width: 16px; height: 16px; }
 .site-actions .account-button { padding-inline: 12px; }
-.site-sync { display: flex; min-height: 36px; width: min(calc(100% - 2 * var(--work-gutter)), var(--work-max)); margin-inline: auto; align-items: center; justify-content: end; gap: 8px; border-top: 1px solid var(--work-line); color: var(--work-muted); font-size: 12px; }
+.site-sync { display: flex; flex-wrap: wrap; min-height: 36px; width: min(calc(100% - 2 * var(--work-gutter)), var(--work-max)); margin-inline: auto; align-items: center; justify-content: end; gap: 4px 8px; border-top: 1px solid var(--work-line); color: var(--work-muted); font-size: 12px; }
 .site-sync-status { display: flex; gap: 7px; align-items: baseline; }
 .site-sync-status::before { content: ''; flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: #937030; }
 .site-sync-status[data-state="saved"]::before { background: #43805a; }
