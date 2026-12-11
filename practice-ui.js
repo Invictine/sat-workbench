@@ -22,14 +22,19 @@ export function createPracticeViews({ button, escape, imageMarkup, icon, questio
     const done = study.days[studyDay()] ?? 0;
     return `<section class="study-overview" aria-labelledby="study-title">
       ${resume}
-      <div class="study-hero"><div class="hero-copy"><h1 id="study-title">Practice the SAT.</h1><p>Take a full test under exam timing, or work on one topic at a time.</p>
-        <div class="actions">${button('Set up full-length SAT', 'start-full-sat', 'primary hero-start')}${button('Try the preview', 'preview', 'ghost hero-preview')}</div></div>
-        <div class="mock-plan" aria-label="Full-length SAT format"><div class="mock-plan-top"><span>Test format</span><span>98 questions</span></div>
-          <div class="mock-track"><div><strong>Reading &amp; Writing</strong><span>64 min</span></div><div class="track-modules"><span>32 min</span><span>32 min</span></div></div>
-          <div class="mock-break"><span></span>10-minute break<span></span></div>
-          <div class="mock-track mock-math"><div><strong>Math</strong><span>70 min</span></div><div class="track-modules"><span>35 min</span><span>35 min</span></div></div></div></div>
-      <div class="practice-desk"><section aria-labelledby="practice-options"><h2 id="practice-options">Build your practice</h2><div class="study-paths">
-        <div class="practice-path"><span class="path-icon">${icon('exam')}</span><div><h3>Free-range practice</h3><p>Choose your topics and get feedback as you go.</p></div><div class="actions">${button(study.session?.mode === 'free' ? 'Resume practice' : 'Choose questions', study.session?.mode === 'free' ? 'study-resume' : 'study-setup', 'secondary small')}${study.session?.mode === 'free' ? button('Change filters', 'study-setup', 'ghost small') : ''}</div></div>
+      <header class="practice-welcome"><h1 id="study-title">Practice</h1></header>
+      <section class="full-test-card" aria-labelledby="full-test-title">
+        <div class="full-test-copy"><h2 id="full-test-title">Full-length digital SAT</h2>
+          <p>Take four timed modules. The second module in each section adapts to your answers. You can choose extended time and extra breaks.</p>
+          <div class="actions">${button('Set up full-length SAT', 'start-full-sat', 'primary full-test-start')}${button('Try the preview', 'preview', 'ghost full-test-preview')}</div></div>
+        <div class="full-test-facts" aria-label="Full-length SAT format">
+          <div><strong>98</strong><span>questions</span></div><div><strong>2h 14m</strong><span>testing time</span></div>
+          <p><span>Reading &amp; Writing</span><strong>64 min</strong></p><p><span>Math</span><strong>70 min</strong></p>
+          <p class="full-test-break"><span>Break between sections</span><strong>10 min</strong></p>
+        </div>
+      </section>
+      <div class="practice-desk"><section aria-labelledby="practice-options"><h2 id="practice-options">Choose your practice</h2><div class="study-paths">
+        <div class="practice-path"><span class="path-icon">${icon('exam')}</span><div><h3>Topic practice</h3><p>Choose your topics and get feedback as you go.</p></div><div class="actions">${button(study.session?.mode === 'free' ? 'Resume practice' : 'Choose questions', study.session?.mode === 'free' ? 'study-resume' : 'study-setup', 'secondary small')}${study.session?.mode === 'free' ? button('Change filters', 'study-setup', 'ghost small') : ''}</div></div>
         <div class="practice-path"><span class="path-icon">${icon('stopwatch')}</span><div><h3>Timed practice</h3><p>Practice a module, a section, or with extended time.</p></div>${button('Timing options', 'timed-setup', 'secondary small')}</div>
         <div class="practice-path"><span class="path-icon">${icon('bookmark')}</span><div><h3>Spaced review</h3><p data-due-summary>${reviewSummary(due)}</p></div>${reviewAction(study, due)}</div>
         ${study.targetedSession?.item ? `<div class="practice-path"><span class="path-icon">${icon('pin')}</span><div><h3>Follow-up practice</h3><p>Return to the questions picked from your results.</p></div>${button('Resume follow-up', 'targeted-resume', 'secondary small')}</div>` : ''}

@@ -20,14 +20,15 @@ const result = await build({
   target: ['es2022'],
   define: { __DEFAULT_QUESTION_BANK__: JSON.stringify(bank) },
 });
-const [template, css, libraryCss] = await Promise.all([
+const [template, css, libraryCss, welcomeCss] = await Promise.all([
   readFile('index.html', 'utf8'),
   readFile('style.css', 'utf8'),
   readFile('library.css', 'utf8'),
+  readFile('welcome.css', 'utf8'),
 ]);
 const script = result.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const page = template
-  .replace('<!-- APP_STYLE -->', () => '<style>\n' + css + '\n' + libraryCss + '\n</style>')
+  .replace('<!-- APP_STYLE -->', () => '<style>\n' + css + '\n' + libraryCss + '\n' + welcomeCss + '\n</style>')
   .replace('<!-- APP_SCRIPT -->', () => '<script>\n' + script + '\n</script>');
 await mkdir('dist', { recursive: true });
 await writeFile('dist/index.html', page);

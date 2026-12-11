@@ -8,6 +8,8 @@ Greenbook is an independent SAT practice app with timed tests, topic drills, spa
 
 ## Take or build an exam
 
+New visitors can answer a sample Math question on the welcome page, open the preview, or select **Start practicing**. The sample is unscored. Returning accounts and guests with saved work open the practice dashboard directly. Select the Greenbook logo to revisit the welcome page.
+
 Select **Try the preview** to explore 12 untimed questions and try the exam tools. **Set up full-length SAT** opens the settings for a 98-question test with 134 minutes of testing and a 10-minute break at standard timing. Each section’s second module adapts to the first module’s scored answers. Setup offers extended time, extra or longer breaks, and read aloud. Choose **Pause practice** from **More** to save your time and return later.
 
 Use **Eliminate** beside **Mark for Review** during an exam or **Eliminate choices** in drills. Click a letter’s separate elimination control to cross it out and **Undo** to restore it. **More → Keyboard shortcuts** lists navigation, elimination, and tool commands. **Highlights & Notes** supports both text selection and a keyboard-operated text picker. Select a question figure to enlarge it.
@@ -16,7 +18,7 @@ Adaptive tests show a Greenbook estimate on the 200–800 section and 400–1600
 
 ## Daily practice
 
-- **Free-range practice** draws from the built-in bank and your imported exams. From **Choose questions**, select one or both sections and any mix of topics and difficulty levels. Leave a group unchecked to include all its options. Imported questions without a difficulty tag appear under Unrated.
+- **Topic practice** draws from the built-in bank and your imported exams. From **Choose questions**, select one or both sections and any mix of topics and difficulty levels. Leave a group unchecked to include all its options. Imported questions without a difficulty tag appear under Unrated.
 - **Generate test** uses the same filters to create a timed test of up to 98 unique questions and adds it to **Your Tests**.
 - **Timed practice** can generate one module or a two-module adaptive section. Reading and Writing has 27 questions in 32 minutes per module. Math has 22 questions in 35 minutes per module. The original bank includes 212 questions across the eight SAT content domains.
 - **Spaced review** brings a missed answer back after 10 minutes. Successful reviews extend the interval to 1, 3, 7, 14, 30, and then 60 days. Miss it again and the interval resets. Due items also take priority in matching free-range practice.
@@ -26,7 +28,7 @@ Adaptive tests show a Greenbook estimate on the 200–800 section and 400–1600
 
 Select **Sign in** and choose Google, GitHub, or a passkey when the method is available. Your Greenbook profile follows the account and sign-in method you used to create it. Existing passkey accounts use their original passkey. You can copy guest progress into a new profile.
 
-When Clerk is configured, choose **Continue with Clerk** to create or access that account. Greenbook syncs your custom tests, in-progress attempts, goals, filters, and review history. If you already have a passkey for this site, open **Sign in with a passkey** and choose **Use existing passkey**.
+When Clerk is configured, choose **Continue with Clerk** to create or access that account. Greenbook syncs your custom tests, in-progress attempts, goals, filters, and review history. Select **Sign in with a passkey** for an existing passkey. Where enabled, select **Create a new passkey account** to register one. If the account service is unreachable, select **Reconnect** and **Try again** to restore access.
 
 Guest practice stays in your browser. When you open an empty account, you can copy that browser’s guest progress into it. If another device saves while you have pending changes, open **Account** to choose which progress to keep.
 
@@ -43,6 +45,17 @@ npm run build
 Open `dist/index.html` in a browser. The build is a standalone file. Question data, attempts, and results live in the browser's storage for that copy of Greenbook. Use the exam editor's JSON export to move a test to another device. Desmos and externally hosted question images require internet access.
 
 The local build automatically includes the [downloaded 3,770-question bank](resources/README.md) when its generated JSON file is present. No import step is needed in the app. The `--public` build used by Wrangler includes Greenbook’s original questions.
+
+## Check account entry locally
+
+Run these commands with Chrome installed. Use a separate local D1 directory to keep test profiles isolated. The empty Clerk variables enable passkey registration.
+
+```sh
+npx wrangler d1 migrations apply DB --local --persist-to .wrangler/entry-check
+npx wrangler dev --local --ip localhost --port 8793 --persist-to .wrangler/entry-check --var APP_ORIGIN:http://localhost:8793 --var CLERK_PUBLISHABLE_KEY: --var CLERK_SECRET_KEY:
+```
+
+In another terminal, run `node tools/check-entry.mjs`. The check creates a local account using a Chrome virtual authenticator. It exercises session and profile failures, guest import, sign-out and sign-in, and confirms guest and account progress stay separate.
 
 ## Deploy to Cloudflare Workers
 

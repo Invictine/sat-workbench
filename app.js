@@ -13,6 +13,8 @@ import { browserSupportsWebAuthn, startAuthentication, startRegistration } from 
 import { createAccountSync, requestApi } from './account-sync.js';
 import { loadClerk } from './clerk-client.js';
 import { prepareGoogleSignIn, signInWithGoogle } from './google-client.js';
+import { bookMark, signInContent, signInError } from './access-ui.js';
+import { welcomePage, answerSample } from './welcome.js';
 import { validSatResponse } from './numeric-response.js';
 import { breakAfter, continueAttempt, followupQuestions, getSatReport, gradeExamQuestion, makeSatExam, pauseAttempt, practiceSettings, remainingBreakDeadline, routeSatModule, timedOut } from './sat-exam.js';
 import { practiceShortcut, shortcutGuide, toggleEliminated } from './practice-controls.js';
@@ -29,6 +31,8 @@ let study = studyState(saved.study);
 let account = null;
 let accountSync = null;
 let authAvailable = false;
+let sessionIssue = false;
+const hosted = /^https?:$/.test(location.protocol);
 let authBusy = false;
 let githubOAuth = false;
 let googleOAuth;
@@ -114,24 +118,25 @@ function escape(value) {
 }
 const count = exam => exam.modules.reduce((sum, m) => sum + m.questions.length, 0);
 const duration = exam => exam.modules.reduce((sum, m) => sum + m.minutes, 0);
-const brand = '<span class="brand-mark" aria-hidden="true"></span><span class="brand-name">Greenbook</span>';
+const brand = bookMark + '<span class="brand-name">Greenbook</span>';
 const skipLink = '<a class="skip-link" href="#main-content">Skip to content</a>';
 const button = (label, action, cls = 'secondary', extra = '') =>
   `<button type="button" class="btn ${cls}" data-action="${action}" ${extra}>${label}</button>`;
 const questionText = createQuestionText(escape);
 const studyViews = createPracticeViews({ button, escape, imageMarkup, icon, questionText });
-const accountButton = () => authAvailable ? button(account ? 'Account' : 'Sign in', 'account', 'secondary small account-button') : '';
+const accountButton = () => hosted ? button(account ? 'Account' : 'Sign in', 'account', 'secondary small account-button') : '';
+const sessionNotice = () => sessionIssue ? `<aside class="session-notice" role="status">Account unavailable. You’re practicing as a guest. ${button('Reconnect', 'account', 'ghost small')}</aside>` : '';
 
 function siteHeader() {
   const section = ['library', 'builder', 'results'].includes(view) ? 'library' : view === 'progress' ? 'progress' : 'home';
   const current = target => target === section ? 'aria-current="page"' : '';
   return `<header class="site-header"><div class="site-bar">
-    <button type="button" class="brand" data-action="home" aria-label="Greenbook home">${brand}</button>
+    <button type="button" class="brand" data-action="welcome" aria-label="Greenbook home">${brand}</button>
     <nav class="site-nav" aria-label="Main navigation">${button('Practice', 'home', 'ghost', current('home'))}${button('Your tests', 'library', 'ghost', current('library'))}${button('Progress', 'progress', 'ghost', current('progress'))}</nav>
     <div class="site-actions">${view === 'builder' ? '' : button(icon('upload') + '<span>Import</span>', 'import', 'ghost small site-import', 'aria-label="Import questions"')}${accountButton()}</div>
     </div>${account ? `<div class="site-sync"><span class="site-sync-status" data-site-sync-status role="status" tabindex="-1"></span>
     ${button('Sync now', 'account-sync-now', 'ghost small', 'data-sync-visible="pending" hidden')}
-    ${button('Review sync', 'account', 'ghost small', 'data-sync-visible="conflict expired large" hidden')}</div>` : ''}</header>`;
+    ${button('Review sync', 'account', 'ghost small', 'data-sync-visible="conflict expired large" hidden')}</div>` : sessionNotice()}</header>`;
 }
 
 function siteFrame(content, mainClass) {
@@ -342,7 +347,7 @@ function dialog(content, label) {
   return modal;
 }
 
-function useSnapshot(snapshot = {}) {
+function useSnapshot(snapshot = {}, destination = 'home') {
   exams = snapshot.exams ?? [];
   attempt = snapshot.attempt ?? null;
   history = snapshot.history ?? [];
@@ -353,7 +358,7 @@ function useSnapshot(snapshot = {}) {
   setStorageWarning('');
   resetModuleTools();
   if (importHistory(study, history) && history.length) save();
-  show('home');
+  show(destination);
 }
 
 function hasGuestProgress(guest) {
@@ -387,21 +392,12 @@ function updateSyncStatus() {
 function accountDialog(message = '') {
   const close = button('Close', 'close', 'ghost small');
   if (!account) {
-    const passkeys = browserSupportsWebAuthn();
-    if (googleOAuth) void prepareGoogleSignIn(googleOAuth).catch(() => {});
-    const google = googleOAuth ? button('Continue with Google', 'google-login', 'primary') : '';
-    const github = githubOAuth ? button('Continue with GitHub', 'github-login', google ? 'secondary' : 'primary') : '';
-    const clerkMethod = publishableKey ? button('Continue with Clerk', 'clerk-login', google || github ? 'secondary' : 'primary') : '';
-    const social = Boolean(google || github || clerkMethod);
-    const passkeyForm = publishableKey ? '' : `<form data-account-form="register" class="account-register"><h3>Create a passkey account</h3>
-      <label class="field" for="account-name">Display name<input id="account-name" name="name" maxlength="60" autocomplete="nickname" required></label>
-      <button type="submit" class="btn secondary">Create passkey</button></form>`;
-    const legacy = passkeys ? `<details class="auth-passkeys" ${social ? '' : 'open'}><summary>Sign in with a passkey</summary>
-      ${button('Use existing passkey', 'account-login', 'secondary')}${passkeyForm}</details>` : '';
-    dialog(`<div class="section-head"><h2>Sign in to Greenbook</h2>${close}</div>
-      <p>${social || passkeys ? 'Save your tests and sync your practice across devices.' : 'This browser does not support passkeys. You can still practice as a guest.'}</p>
-      <p data-account-error class="notice error" role="alert" ${message ? '' : 'hidden'}>${escape(message)}</p>
-      ${social ? `<div class="account-methods">${google}${github}${clerkMethod}</div>` : ''}${legacy}`, 'Sign in to Greenbook').classList.add('account-modal');
+    const available = authAvailable && !sessionIssue;
+    if (available && googleOAuth) void prepareGoogleSignIn(googleOAuth).catch(() => {});
+    const modal = dialog(signInContent({ button, escape, message, available, passkeys: browserSupportsWebAuthn(),
+      hasGoogle: Boolean(googleOAuth), hasGitHub: githubOAuth, hasClerk: Boolean(publishableKey) }), 'Sign in to Greenbook');
+    modal.classList.add('account-modal', 'sign-in');
+    modal.querySelector('.account-methods button')?.focus({ preventScroll: true });
     return;
   }
   dialog(`<div class="section-head"><h2>Your account</h2>${close}</div><p class="account-name">${escape(account.name)}</p>
@@ -425,6 +421,7 @@ async function openAccount(user, offerImport = false, getToken) {
     return;
   }
   accountSync?.dispose();
+  sessionIssue = false;
   account = user;
   accountSync = createAccountSync({ userId: user.id, remote, getToken, onChange: updateSyncStatus });
   const snapshot = accountSync.getSnapshot();
@@ -439,7 +436,7 @@ function openGuest() {
   accountSync?.dispose();
   accountSync = account = null;
   transferableGuest = undefined;
-  useSnapshot(load());
+  useSnapshot(load(), 'welcome');
 }
 
 function announceAccountChange() {
@@ -496,30 +493,34 @@ function applyClerkSessionChange() {
   void restoreClerkAccount(true).catch(() => announce('Sign-in could not open your account. Try again.'));
 }
 
-async function reopenSession() {
-  if (authBusy || account?.clerk || !/^https?:$/.test(location.protocol)) return;
+async function reopenSession(retry = false) {
+  if ((authBusy && !retry) || account?.clerk || !hosted) return;
   if (draftDirty) {
     accountRefreshPending = true;
     return;
   }
+  const request = ++accountRequest;
   const { user, clerkPublishableKey, githubOAuth: available, googleOAuth: google } = await requestApi('/api/auth/session');
+  if (request !== accountRequest) return;
   authAvailable = true;
+  sessionIssue = false;
+  app.querySelector('.session-notice')?.remove();
   githubOAuth = available === true;
   googleOAuth = google;
   publishableKey = clerkPublishableKey;
   if (user && /^(github|google):/.test(user.id)) {
-    if (user.id !== account?.id) await openAccount(user);
+    if (user.id !== account?.id) await openAccount(user, retry);
     return;
   }
   if (publishableKey) {
     try {
       await connectClerk();
-      if (await restoreClerkAccount()) return;
-    } catch {
-      if (clerk?.isSignedIn) return;
+      if (await restoreClerkAccount(retry)) return;
+    } catch (error) {
+      if (clerk?.isSignedIn) throw error;
     }
   }
-  if (user && user.id !== account?.id) await openAccount(user);
+  if (user && user.id !== account?.id) await openAccount(user, retry);
   else if (!user && account) {
     if (draftDirty) accountRefreshPending = true;
     else openGuest();
@@ -551,7 +552,7 @@ function finishGitHubSignIn() {
     disabled: 'GitHub sign-in is unavailable. Choose another sign-in method for now.',
   };
   const message = status === 'github_cancelled' ? 'GitHub sign-in was cancelled.' : Object.hasOwn(messages, reason) ? messages[reason] : 'GitHub sign-in could not finish. Try again.';
-  if (authAvailable && !account) accountDialog(message);
+  if (!account) accountDialog(message);
   else announce(message);
 }
 
@@ -565,25 +566,25 @@ async function runAccountAction(modal, action, { keepsDraft = false } = {}) {
   }
   authBusy = true;
   errorNode.hidden = true;
+  const pending = modal.querySelector('.auth-pending');
+  if (pending) {
+    pending.hidden = false;
+    pending.textContent = sessionIssue ? 'Reconnecting…' : 'Waiting for sign-in…';
+  }
+  modal.setAttribute('aria-busy', 'true');
   const buttons = [...modal.querySelectorAll('button')];
   buttons.forEach(control => { control.disabled = true; });
   try {
     await action();
   } catch (error) {
     if (modal.isConnected) {
-      const googleMessage = {
-        'auth/popup-blocked': 'Allow pop-ups for Greenbook, then try Google sign-in again.',
-        'auth/popup-closed-by-user': 'Google sign-in was cancelled.',
-        'auth/unauthorized-domain': 'Google sign-in is unavailable at this address.',
-        'auth/network-request-failed': 'Google sign-in lost its connection. Try again.',
-      };
-      errorNode.textContent = error.name === 'NotAllowedError' || error.name === 'WebAuthnError'
-        ? 'The passkey request did not finish. Try again on this device or choose another passkey.'
-        : (Object.hasOwn(googleMessage, error.code) ? googleMessage[error.code] : error.message);
+      errorNode.textContent = signInError(error);
       errorNode.hidden = false;
     }
   } finally {
     authBusy = false;
+    modal.removeAttribute('aria-busy');
+    if (pending) pending.hidden = true;
     buttons.forEach(control => { control.disabled = false; });
     updateSyncStatus();
     applyClerkSessionChange();
@@ -595,8 +596,26 @@ async function authenticate(mode, name) {
   const { options } = await requestApi(`${endpoint}/options`, { method: 'POST', body: mode === 'register' ? { name } : {} });
   const response = mode === 'register' ? await startRegistration({ optionsJSON: options }) : await startAuthentication({ optionsJSON: options });
   const { user } = await requestApi(`${endpoint}/verify`, { method: 'POST', body: response });
-  await openAccount(user, true);
+  await finishSessionLogin(user);
+}
+
+async function finishSessionLogin(user) {
+  // Once the server has issued a session, retry profile loading without
+  // prompting for another credential or registering a second passkey.
   announceAccountChange();
+  try {
+    if (account?.id === user.id) await accountSync.flush();
+    else await openAccount(user, true);
+  } catch (error) {
+    if (account) throw error;
+    sessionIssue = true;
+    app.querySelector('dialog.sign-in')?.close();
+    accountDialog(error.status === 401
+      ? 'Allow cookies for this site to keep your sign-in, then try again.'
+      : 'Sign-in finished, but your progress couldn’t load. Retry to open your account.');
+    return;
+  }
+  app.querySelector('dialog.sign-in')?.close();
   announce(`Signed in as ${user.name}.`);
 }
 function importDialog() {
@@ -1187,6 +1206,8 @@ function downloadReport() {
 
 
 const views = {
+  welcome: () => welcomePage({ brand, button, skipLink, hosted, notice: sessionNotice(), signedIn: Boolean(account),
+    returning: Boolean(account || hasGuestProgress({ exams, attempt, history, study })) }),
   home, library: testLibrary, builder, ready, break: breakPage, paused: pausedPage, 'preview-complete': previewComplete, 'sat-setup': satSetup, test: testPage, 'module-review': reviewModule, results: reviewResults,
   'study-setup': () => libraryFrame(studyViews.setup(studyPool(), studyFilters, generatedQuestionCount)),
   'timed-setup': () => libraryFrame(studyViews.timed()),
@@ -1350,7 +1371,7 @@ app.addEventListener('click', event => {
     return;
   }
   switch (action) {
-    case 'home': case 'library': case 'progress':
+    case 'welcome': case 'home': case 'library': case 'progress':
       if (action === 'library' && activeTimedView() && !canPause() && !isPreview()) {
         confirmAction('Leave this timed module?', 'Your answers are saved. The timer keeps running and Greenbook will submit the module when time runs out.', 'exit-timed', 'Leave module');
       } else navigateSite(action);
@@ -1379,18 +1400,24 @@ app.addEventListener('click', event => {
     case 'targeted-start': startFollowup(); break;
     case 'targeted-resume': drillMode = 'targeted'; if (drillSession()?.item) show('drill'); break;
     case 'report-download': downloadReport(); break;
+    case 'sample-answer': answerSample(trigger); break;
     case 'account': accountDialog(); break;
+    case 'account-reconnect': void runAccountAction(modal, async () => {
+      try { await reopenSession(true); }
+      catch (error) { sessionIssue = true; throw error; }
+      if (!account && modal.open) {
+        modal.close();
+        accountDialog();
+      }
+    }); break;
     case 'account-sync-now':
       app.querySelector('[data-site-sync-status]')?.focus({ preventScroll: true });
       void accountSync?.flush();
       break;
     case 'google-login': void runAccountAction(modal, async () => {
       const { user } = await signInWithGoogle(googleOAuth, idToken => requestApi('/api/auth/google/session', { method: 'POST', body: { idToken } }));
-      if (account?.id !== user.id) await openAccount(user, true);
-      else await accountSync?.flush();
-      if (modal.isConnected && modal.open) modal.close();
-      announceAccountChange();
-      announce('Signed in with Google.');
+      await finishSessionLogin(user);
+      if (account && modal.open) modal.close();
     }); break;
     case 'github-login': void runAccountAction(modal, async () => {
       const { authorizationUrl } = await requestApi('/api/auth/github/start', { method: 'POST' });
@@ -1818,7 +1845,7 @@ window.addEventListener('storage', event => {
 setInterval(clock, 250);
 setInterval(updateStudyOverview, 15_000);
 app.innerHTML = '<main class="page" aria-busy="true"><p role="status">Opening Greenbook…</p></main>';
-void reopenSession().catch(() => {}).finally(() => {
-  if (view === 'boot') useSnapshot(saved);
+void reopenSession().catch(() => { sessionIssue = true; }).finally(() => {
+  if (view === 'boot') useSnapshot(saved, hasGuestProgress(saved) ? 'home' : 'welcome');
   finishGitHubSignIn();
 });
