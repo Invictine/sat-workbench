@@ -14,7 +14,7 @@ import { createAccountSync, requestApi } from './account-sync.js';
 import { loadClerk } from './clerk-client.js';
 import { prepareGoogleSignIn, signInWithGoogle } from './google-client.js';
 import { validSatResponse } from './numeric-response.js';
-import { breakAfter, continueAttempt, followupQuestions, getSatReport, gradeExamQuestion, makeSatExam, pauseAttempt, practiceSettings, routeSatModule, timedOut } from './sat-exam.js';
+import { breakAfter, continueAttempt, followupQuestions, getSatReport, gradeExamQuestion, makeSatExam, pauseAttempt, practiceSettings, remainingBreakDeadline, routeSatModule, timedOut } from './sat-exam.js';
 import { practiceShortcut, shortcutGuide, toggleEliminated } from './practice-controls.js';
 
 const app = document.querySelector('#app');
@@ -83,9 +83,32 @@ function save() {
     accountSync.queue(snapshot);
     return;
   }
-  try { localStorage.setItem(storageKey, JSON.stringify(snapshot)); }
-  catch { storageWarning = 'Browser storage is unavailable or full. Keep this tab open and export any exams you want to keep.'; }
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(snapshot));
+    setStorageWarning('');
+  } catch {
+    setStorageWarning('Browser storage is unavailable or full. Keep this tab open and export any exams you want to keep.');
+  }
 }
+function warnUnsavedProgress(event) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+function setStorageWarning(message) {
+  if (message === storageWarning) return;
+  storageWarning = message;
+  if (message) window.addEventListener('beforeunload', warnUnsavedProgress);
+  else window.removeEventListener('beforeunload', warnUnsavedProgress);
+  const notice = app.querySelector('[data-storage-warning]');
+  if (notice) {
+    notice.hidden = !message;
+    notice.textContent = message;
+  }
+  const banner = app.querySelector('.practice-banner');
+  if (banner) banner.textContent = practiceBanner();
+  if (message) announce(message);
+}
+const practiceBanner = () => storageWarning ? 'Progress not saved. Keep this tab open.' : 'Practice test';
 function escape(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
@@ -113,7 +136,7 @@ function siteHeader() {
 
 function siteFrame(content, mainClass) {
   return `<div class="library-shell">${skipLink}${siteHeader()}<main class="${mainClass}" id="main-content" tabindex="-1">
-    ${storageWarning ? `<p class="notice">${escape(storageWarning)}</p>` : ''}${content}</main>
+    <p data-storage-warning class="notice" ${storageWarning ? '' : 'hidden'}>${escape(storageWarning)}</p>${content}</main>
     <footer class="library-footer"><span>Greenbook</span><span>Independent SAT practice</span></footer></div>`;
 }
 
@@ -327,7 +350,7 @@ function useSnapshot(snapshot = {}) {
   studyFilters = study.filters;
   draft = editId = result = replacementExam = undefined;
   setDraftDirty(false);
-  storageWarning = '';
+  setStorageWarning('');
   resetModuleTools();
   if (importHistory(study, history) && history.length) save();
   show('home');
@@ -732,9 +755,8 @@ function finishModule({ background = false, answeredAt = Date.now() } = {}) {
     }
     return;
   }
-  const takeBreak = breakMinutes > 0;
-  attempt.phase = takeBreak ? 'break' : 'ready';
-  attempt.deadline = takeBreak ? Date.now() + breakMinutes * 60000 : 0;
+  attempt.deadline = remainingBreakDeadline(breakMinutes, answeredAt);
+  attempt.phase = attempt.deadline ? 'break' : 'ready';
   if (!background) resetModuleTools();
   save();
   if (!background) show(attempt.phase);
@@ -1008,7 +1030,7 @@ function testHeader(inReview) {
       ${canPause() ? button('Pause practice', 'pause', 'ghost') : ''}
       ${button('Keyboard shortcuts', 'shortcuts', 'ghost')}
       ${button('Exit to your tests', 'library', 'ghost')}</section>` : ''}</header>
-    <div class="practice-banner">Practice test</div>`;
+    <div class="practice-banner">${practiceBanner()}</div>`;
 }
 function testFooter(inReview) {
   const length = currentModule().questions.length;

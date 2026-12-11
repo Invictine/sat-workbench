@@ -218,10 +218,17 @@ export function createAccountSync({ userId, remote, getToken, onChange = () => {
 
     async useRemote() {
       clearTimer();
+      const pendingAtChoice = pending;
       try {
         if (inFlight) await inFlight;
         if (disposed) return null;
         const latest = await fetchRemote();
+        // Do not discard edits queued while the user choice was loading remote data.
+        if (pending !== pendingAtChoice) {
+          conflict = true;
+          setStatus('conflict');
+          return null;
+        }
         clearPending();
         conflict = false;
         setStatus('saved');

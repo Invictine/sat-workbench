@@ -6,7 +6,15 @@ import { RW_QUESTIONS } from '../rw-bank.js';
 import { RW_EXPANSION } from '../rw-expansion.js';
 import { SAT_FORMAT, questionPool } from '../practice.js';
 import { practiceShortcut, toggleEliminated } from '../practice-controls.js';
-import { breakAfter, continueAttempt, followupQuestions, getSatReport, makeSatExam, pauseAttempt, routeSatModule, timedOut } from '../sat-exam.js';
+import { breakAfter, continueAttempt, followupQuestions, getSatReport, makeSatExam, pauseAttempt, remainingBreakDeadline, routeSatModule, timedOut } from '../sat-exam.js';
+
+test('a delayed timeout consumes elapsed break time without starting the next module', () => {
+  const finished = 100_000;
+  assert.equal(remainingBreakDeadline(10, finished, finished + 120_000), 700_000);
+  assert.equal(remainingBreakDeadline(10, finished, finished + 600_000), 0);
+  assert.equal(remainingBreakDeadline(10, finished, finished + 700_000), 0);
+  assert.equal(remainingBreakDeadline(0, finished, finished), 0);
+});
 
 const bank = { rw: [...RW_QUESTIONS, ...RW_EXPANSION], math: [...MATH_QUESTIONS, ...MATH_EXPANSION] };
 const pool = questionPool([{ modules: Object.entries(bank).map(([section, questions]) => ({ section, questions })) }]);

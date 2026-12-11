@@ -106,6 +106,11 @@ export function breakAfter(exam, index) {
   return exam.mode === 'sat' && exam.accommodations?.breaks === 'extra' ? 5 : 0;
 }
 
+export function remainingBreakDeadline(minutes, finishedAt, now = Date.now()) {
+  const deadline = finishedAt + minutes * 60_000;
+  return minutes > 0 && deadline > now ? deadline : 0;
+}
+
 export function timedOut(attempt, now = Date.now()) {
   return attempt.deadline > 0 && now >= attempt.deadline;
 }
